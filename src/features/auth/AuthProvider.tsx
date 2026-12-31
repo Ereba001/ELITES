@@ -1,7 +1,9 @@
 import type { Session } from '@supabase/supabase-js'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api } from '@/lib/api'
+import { useGame } from '@/features/game/store'
 import { isSupabaseConfigured, supabase } from '@/lib/supabase'
+import { RealtimeSync } from '@/features/sync/RealtimeSync'
 import { AuthContext, type AuthState } from './auth-context'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -16,6 +18,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Initial load once, outside the listener (research: supabase-realtime.md §6)
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session)
+      if (data.session?.user && !useGame.getState().profile.name) {
+        const user = data.session.user
+        const displayName =
+          user.user_metadata?.full_name || user.email?.split('@')[0] || 'Guest'
+        useGame.setState((s) => ({
+          ...s,
+          profile: { name: displayName, email: user.email ?? '', guest: false },
+        }))
+      }
       setLoading(false)
     })
 
@@ -28,15 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const signOut = useCallback(async () => {
-    // Local profile first: clears email, keeps guest flag (signed-in = profile.email).
     await api.auth.signOut()
-    if (isSupabaseConfigured) {
-      try {
-        await supabase.auth.signOut()
-      } catch {
-        // Network/auth errors must never block the local sign-out path.
-      }
-    }
     setSession(null)
   }, [])
 
@@ -47,5 +50,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signOut,
   }
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+  return (
+    <AuthContext.Provider value={value}>
+      <RealtimeSync />
+      {children}
+    </AuthContext.Provider>
+  )
 }

@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { buildDefaultQuestions, DEFAULT_CATEGORIES } from './defaultQuestions'
+import { ensureUniqueTabId, init } from './sync'
 import type {
   Invitation,
   Profile,
@@ -50,12 +51,7 @@ export function spinnerName(session: Session): string | null {
 }
 
 function tabPlayerId(): string {
-  let id = sessionStorage.getItem(TAB_ID_KEY)
-  if (!id) {
-    id = crypto.randomUUID()
-    sessionStorage.setItem(TAB_ID_KEY, id)
-  }
-  return id
+  return ensureUniqueTabId(TAB_ID_KEY)
 }
 
 interface CreateInput {
@@ -79,7 +75,8 @@ interface GameState {
   joinSession: (code: string, name: string) => { ok: boolean; error?: string }
   leaveSession: (code: string) => void
   setActive: (code: string | null) => void
-  startSession: (code: string) => void
+  startSession: (code: string) => boolean
+  generateDefaultQuestions: (code: string) => number
   pauseSession: (code: string) => void
   resumeSession: (code: string) => void
   endSession: (code: string) => void
@@ -125,9 +122,7 @@ export const useGame = create<GameState>()(
           venue: input.venue.trim(),
           status: 'draft',
           categories: input.categories.length > 0 ? input.categories : [...DEFAULT_CATEGORIES],
-          questions: buildDefaultQuestions().filter((q) =>
-            input.categories.length > 0 ? input.categories.includes(q.category) : true,
-          ),
+          questions: [],
           players: [
             {
               id: get().myId,
@@ -167,26 +162,34 @@ export const useGame = create<GameState>()(
         }),
 
       joinSession: (code, name) => {
-        const session = get().sessions[normalizeCode(code)]
-        if (!session) return { ok: false, error: 'No session found with that code.' }
-        if (session.status === 'completed' || session.status === 'cancelled')
-          return { ok: false, error: 'That session has already ended.' }
-
         const myId = get().myId
         const trimmed = name.trim()
-        if (!trimmed) return { ok: false, error: 'Enter your name to join.' }
-
+        let outcome: { ok: boolean; error?: string } = {
+          ok: false,
+          error: 'No session found with that code.',
+        }
         set((s) => {
+          const session = s.sessions[normalizeCode(code)]
+          if (!session) return s
+          if (session.status === 'completed' || session.status === 'cancelled') {
+            outcome = { ok: false, error: 'That session has already ended.' }
+            return s
+          }
+          if (!trimmed) {
+            outcome = { ok: false, error: 'Enter your name to join.' }
+            return s
+          }
           const existing = session.players.find((p) => p.id === myId)
           const players = existing
             ? session.players.map((p) => (p.id === myId ? { ...p, name: trimmed } : p))
             : [...session.players, { id: myId, name: trimmed, joinedAt: Date.now() }]
+          outcome = { ok: true }
           return {
             sessions: { ...s.sessions, [session.code]: { ...session, players } },
             activeCode: session.code,
           }
         })
-        return { ok: true }
+        return outcome
       },
 
       leaveSession: (code) =>
@@ -218,22 +221,36 @@ export const useGame = create<GameState>()(
 
       setActive: (code) => set({ activeCode: code }),
 
-      startSession: (code) =>
+      startSession: (code) => {
+        const session = get().sessions[code]
+        if (!session) return false
+        if (session.questions.length === 0) return false
         set((s) => {
-          const session = s.sessions[code]
-          if (!session) return s
+          const current = s.sessions[code]
+          if (!current) return s
           return {
             sessions: {
               ...s.sessions,
               [code]: {
-                ...session,
+                ...current,
                 status: 'live',
-                startedAt: session.startedAt ?? Date.now(),
+                startedAt: current.startedAt ?? Date.now(),
                 turnIndex: 0,
               },
             },
           }
-        }),
+        })
+        return true
+      },
+
+      generateDefaultQuestions: (code) => {
+        const session = get().sessions[code]
+        if (!session) return 0
+        const allowed = session.categories.length > 0 ? session.categories : DEFAULT_CATEGORIES
+        const questions = buildDefaultQuestions().filter((q) => allowed.includes(q.category))
+        get().updateSession(code, { questions })
+        return questions.length
+      },
 
       pauseSession: (code) => get().updateSession(code, { status: 'paused' }),
       resumeSession: (code) => get().updateSession(code, { status: 'live' }),
@@ -476,6 +493,8 @@ export const useGame = create<GameState>()(
   ),
 )
 
+init()
+
 function generateCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   const bytes = new Uint8Array(4)
@@ -484,7 +503,7 @@ function generateCode(): string {
   return `EL-${tail}`
 }
 
-function normalizeCode(input: string): string {
+export function normalizeCode(input: string): string {
   const raw = input.toUpperCase().replace(/[^A-Z0-9]/g, '')
   if (raw.startsWith('EL') && raw.length >= 6) return `EL-${raw.slice(2)}`
   if (raw.length === 4) return `EL-${raw}`

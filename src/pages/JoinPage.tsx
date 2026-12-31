@@ -3,7 +3,8 @@ import { CameraOff, Keyboard, QrCode, ScanLine } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { Button, Input } from '@/components/ui'
-import { useGame } from '@/features/game/store'
+import { api } from '@/lib/api'
+import { useGame, normalizeCode } from '@/features/game/store'
 import { cn } from '@/lib/utils'
 
 type JoinMode = 'code' | 'scan'
@@ -45,18 +46,11 @@ function extractCode(text: string): string | null {
   return null
 }
 
-function resolveSessionCode(input: string): string {
-  const raw = input.toUpperCase().replace(/[^A-Z0-9]/g, '')
-  if (raw.startsWith('EL') && raw.length >= 6) return `EL-${raw.slice(2)}`
-  if (raw.length === 4) return `EL-${raw}`
-  return raw
-}
 
 export function JoinPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
 
-  const sessions = useGame((s) => s.sessions)
   const joinSession = useGame((s) => s.joinSession)
   const setActive = useGame((s) => s.setActive)
   const profile = useGame((s) => s.profile)
@@ -127,7 +121,7 @@ export function JoinPage() {
       setCodeInput(extracted)
       setCodeError(null)
       setMode('code')
-      toast.success('Code captured — confirm your name and join')
+      toast.success('Code captured. Confirm your name and join.')
     }
 
     function stopStream() {
@@ -257,7 +251,14 @@ export function JoinPage() {
     setScanAttempt((attempt) => attempt + 1)
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function completeJoin(resolved: string) {
+    setActive(resolved)
+    const target = useGame.getState().sessions[resolved]
+    toast.success(`Joined ${target?.name ?? 'session'}`)
+    navigate(`/s/${resolved}/lobby`)
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
     const raw = codeInput.trim()
@@ -284,19 +285,39 @@ export function JoinPage() {
     }
 
     const result = joinSession(raw, name)
-    if (!result.ok) {
-      const message = result.error ?? 'Could not join that session.'
-      setCodeError(message)
-      toast.error(message)
+    if (result.ok) {
+      await completeJoin(normalizeCode(raw))
+      return
+    }
+
+    if (result.error === 'No session found with that code.') {
+      const remote = await api.sessions.find(raw)
+      if (remote) {
+        const retry = joinSession(raw, name)
+        if (retry.ok) {
+          await completeJoin(normalizeCode(raw))
+          return
+        }
+      }
+      await new Promise((r) => setTimeout(r, 1500))
+      const remote2 = await api.sessions.find(raw)
+      if (remote2) {
+        const retry2 = joinSession(raw, name)
+        if (retry2.ok) {
+          await completeJoin(normalizeCode(raw))
+          return
+        }
+      }
+      setCodeError("That session isn't online yet. The host may have just created it — try again in a moment.")
+      toast.error('Session not found')
       document.getElementById('join-code')?.focus()
       return
     }
 
-    const resolved = resolveSessionCode(raw)
-    setActive(resolved)
-    const target = sessions[resolved]
-    toast.success(`Joined ${target?.name ?? 'session'}`)
-    navigate(`/s/${resolved}/lobby`)
+    const message = result.error ?? 'Could not join that session.'
+    setCodeError(message)
+    toast.error(message)
+    document.getElementById('join-code')?.focus()
   }
 
   return (

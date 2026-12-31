@@ -1,12 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { ArrowLeft, Copy, Crown, Pause, Play, Share2, UserPlus } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { toast } from 'sonner'
 import { Avatar, Badge, Button, Input, SectionLabel, Sheet } from '@/components/ui'
-import { useGame } from '@/features/game/store'
+import { api } from '@/lib/api'
+import { useGame, normalizeCode } from '@/features/game/store'
 import type { SessionStatus } from '@/features/game/types'
-import { joinUrl } from '@/lib/utils'
+import { joinUrl, statusLabel } from '@/lib/utils'
 
 const STATUS_TONE: Record<
   SessionStatus,
@@ -20,12 +21,6 @@ const STATUS_TONE: Record<
   cancelled: 'pink',
 }
 
-function normalizeCode(input: string): string {
-  const raw = input.toUpperCase().replace(/[^A-Z0-9]/g, '')
-  if (raw.startsWith('EL') && raw.length >= 6) return `EL-${raw.slice(2)}`
-  if (raw.length === 4) return `EL-${raw}`
-  return raw
-}
 
 async function copyText(text: string, successMessage: string) {
   try {
@@ -47,23 +42,50 @@ export function LobbyPage() {
   })
   const myId = useGame((s) => s.myId)
   const startSession = useGame((s) => s.startSession)
+  const generateDefaultQuestions = useGame((s) => s.generateDefaultQuestions)
   const pauseSession = useGame((s) => s.pauseSession)
   const resumeSession = useGame((s) => s.resumeSession)
   const endSession = useGame((s) => s.endSession)
 
   const [inviteOpen, setInviteOpen] = useState(false)
+  const [sessionLoading, setSessionLoading] = useState(false)
 
-  if (!session) return <Navigate to="/" replace />
+  useEffect(() => {
+    if (!sessionId) return
+    const normalized = normalizeCode(sessionId)
+    if (useGame.getState().sessions[normalized]) {
+      setSessionLoading(false)
+      return
+    }
+    setSessionLoading(true)
+    void api.sessions.find(sessionId).then(() => setSessionLoading(false))
+  }, [sessionId])
+
+  if (!session) {
+    if (sessionLoading) {
+      return (
+        <div className="flex flex-col items-center justify-center gap-3 py-20 text-center">
+          <div className="h-12 w-12 rounded-full border-4 border-accent/30 border-t-accent animate-spin" />
+          <p className="text-sm font-medium text-muted">Loading session…</p>
+        </div>
+      )
+    }
+    return <Navigate to="/" replace />
+  }
 
   const code = session.code
   const url = joinUrl(code)
   const isHost = session.hostId === myId || !session.hostId
   const guests = session.players.filter((p) => p.id !== session.hostId)
+  const revealCode = session.status === 'live' || session.status === 'paused'
+  const needsQuestions =
+    (session.status === 'draft' || session.status === 'scheduled') &&
+    session.questions.length === 0
 
   const shareLink = async () => {
     const shareData = {
       title: session.name,
-      text: `Join "${session.name}" on ELITES — code ${code}`,
+      text: `Join "${session.name}" on ELITES with code ${code}`,
       url,
     }
     try {
@@ -81,15 +103,39 @@ export function LobbyPage() {
     if (session.status === 'draft' || session.status === 'scheduled') {
       if (isHost) {
         return (
-          <Button
-            fullWidth
-            onClick={() => {
-              startSession(code)
-              toast.success('Session started')
-            }}
-          >
-            <Play size={16} /> Start session
-          </Button>
+          <>
+            {needsQuestions && (
+              <div className="rounded-xl border border-dashed border-line bg-elevated px-4 py-3">
+                <p className="text-sm font-semibold text-ink">Your deck is empty</p>
+                <p className="mt-1 text-[13px] text-muted">
+                  Generate a starter deck before you go live.
+                </p>
+                <Button
+                  fullWidth
+                  className="mt-3"
+                  onClick={() => {
+                    const count = generateDefaultQuestions(code)
+                    if (count > 0) toast.success(`Added ${count} questions to your deck`)
+                    else toast.error('Could not generate questions just now')
+                  }}
+                >
+                  Generate default questions
+                </Button>
+              </div>
+            )}
+            <Button
+              fullWidth
+              onClick={() => {
+                if (!startSession(code)) {
+                  toast.error('Add some questions to your deck before going live')
+                  return
+                }
+                toast.success('Session started')
+              }}
+            >
+              <Play size={16} /> Start session
+            </Button>
+          </>
         )
       }
       return (
@@ -173,56 +219,70 @@ export function LobbyPage() {
               {session.status === 'live' ? (
                 <span className="flex items-center gap-1.5">
                   <span className="live-dot inline-block h-1.5 w-1.5 rounded-full bg-success" />
-                  live
+                  Live
                 </span>
               ) : (
-                session.status
+                statusLabel(session.status)
               )}
             </Badge>
             {isHost && <Badge tone="accent">Host</Badge>}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => copyText(code, 'Room code copied')}
-          aria-label={`Copy room code ${code}`}
-          className="flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-line px-3 font-mono text-xs text-ink transition hover:border-accent/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-2"
-        >
-          {code}
-          <Copy size={12} />
-        </button>
+        {revealCode && (
+          <button
+            type="button"
+            onClick={() => copyText(code, 'Room code copied')}
+            aria-label={`Copy room code ${code}`}
+            className="flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-line px-3 font-mono text-xs text-ink transition hover:border-accent/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-2"
+          >
+            {code}
+            <Copy size={12} />
+          </button>
+        )}
       </div>
 
-      <div className="hero-glow flex flex-col items-center gap-4 rounded-card p-5">
-        <div className="rounded-xl bg-white p-3 shadow-[0_8px_28px_rgba(0,0,0,0.35)]">
-          <QRCodeSVG
-            value={url}
-            size={180}
-            bgColor="#FFFFFF"
-            fgColor="#12121A"
-            level="M"
-            marginSize={0}
-          />
+      {revealCode && (
+        <div className="hero-glow flex flex-col items-center gap-4 rounded-card p-5">
+          <div className="rounded-xl bg-white p-3 shadow-[0_8px_28px_rgba(0,0,0,0.35)]">
+            <QRCodeSVG
+              value={url}
+              size={180}
+              bgColor="#FFFFFF"
+              fgColor="#12121A"
+              level="M"
+              marginSize={0}
+            />
+          </div>
+          <div className="text-center">
+            <p className="font-mono text-3xl font-semibold tracking-widest text-ink">
+              {code}
+            </p>
+            <p className="mt-1.5 text-xs text-muted">Scan to join</p>
+          </div>
+          <div className="flex w-full gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={() => copyText(url, 'Join link copied')}
+            >
+              <Copy size={16} /> Copy link
+            </Button>
+            <Button variant="secondary" className="flex-1" onClick={shareLink}>
+              <Share2 size={16} /> Share
+            </Button>
+          </div>
         </div>
-        <div className="text-center">
-          <p className="font-mono text-3xl font-semibold tracking-widest text-ink">
-            {code}
+      )}
+
+      {!revealCode && session.status !== 'completed' && session.status !== 'cancelled' && (
+        <div className="rounded-card border border-dashed border-line bg-elevated px-4 py-5 text-center">
+          <p className="text-sm font-semibold text-ink">No room code yet</p>
+          <p className="mt-1 text-[13px] leading-relaxed text-muted">
+            Your room code, join link and QR code appear here as soon as the
+            event goes live.
           </p>
-          <p className="mt-1.5 text-xs text-muted">Scan to join</p>
         </div>
-        <div className="flex w-full gap-2">
-          <Button
-            variant="secondary"
-            className="flex-1"
-            onClick={() => copyText(url, 'Join link copied')}
-          >
-            <Copy size={16} /> Copy link
-          </Button>
-          <Button variant="secondary" className="flex-1" onClick={shareLink}>
-            <Share2 size={16} /> Share
-          </Button>
-        </div>
-      </div>
+      )}
 
       <section>
         <SectionLabel>Players · {session.players.length}</SectionLabel>
@@ -237,14 +297,14 @@ export function LobbyPage() {
                 {player.name}
               </span>
               {player.id === myId && (
-                <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#004999]">
-                  you
+                <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[12px] font-medium text-[#004999]">
+                  You
                 </span>
               )}
               {player.id === session.hostId && (
                 <>
-                  <span className="font-mono text-[10px] uppercase tracking-widest text-muted">
-                    host
+                  <span className="text-[13px] font-medium text-muted">
+                    Host
                   </span>
                   <Crown size={16} className="shrink-0 text-warning" />
                 </>
@@ -261,9 +321,11 @@ export function LobbyPage() {
 
       <div className="mt-auto flex flex-col gap-3">
         {renderControls()}
-        <Button variant="secondary" fullWidth onClick={() => setInviteOpen(true)}>
-          <UserPlus size={16} /> Invite friends
-        </Button>
+        {revealCode && (
+          <Button variant="secondary" fullWidth onClick={() => setInviteOpen(true)}>
+            <UserPlus size={16} /> Invite friends
+          </Button>
+        )}
         <Link
           to={`/s/${code}`}
           className="inline-flex h-11 items-center justify-center gap-2 self-center rounded-lg px-3 text-sm font-semibold text-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-2"

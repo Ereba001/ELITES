@@ -153,7 +153,7 @@ export function LoginPage() {
     }
     setErrors((prev) => ({
       ...prev,
-      name: 'Name required to continue as guest — at least 2 characters',
+      name: 'Enter at least 2 characters to continue as a guest',
     }))
   }
 
@@ -341,7 +341,7 @@ export function LoginPage() {
             </Button>
 
             <p className="mt-2 text-center text-[12px] leading-relaxed text-muted">
-              Your password never leaves this device until the backend is connected.
+              Your credentials are stored on Supabase, not on this device.
             </p>
           </form>
         </>

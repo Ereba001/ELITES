@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { Button, Chip, Input, SectionLabel } from '@/components/ui'
+import { getPushHandler } from '@/features/sync/push'
 import { useGame } from '@/features/game/store'
 import { DEFAULT_CATEGORIES } from '@/features/game/defaultQuestions'
 
@@ -54,6 +55,8 @@ export function NewSessionPage() {
         venue: venue.trim(),
         categories: selected,
       })
+      const session = useGame.getState().sessions[code]
+      getPushHandler()?.(code, session)
       toast.success('Session created')
       navigate(`/s/${code}`)
     } catch {

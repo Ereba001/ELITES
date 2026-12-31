@@ -6,8 +6,10 @@
  * signatures and return values stay identical, so no page or store caller needs
  * to change. See docs/BACKEND.md for table design + migration checklist.
  */
-import { useGame } from '@/features/game/store'
+import { useGame, normalizeCode } from '@/features/game/store'
 import type { QuestionType, Session } from '@/features/game/types'
+import { parseRow, rowFromSession, type SessionRow } from '@/features/sync/rows'
+import { isSupabaseConfigured, supabase } from './supabase'
 
 export interface SignUpInput {
   name: string
@@ -52,24 +54,75 @@ export const api = {
       if (!EMAIL_RE.test(email)) return { ok: false, error: 'Enter a valid email address.' }
       if (input.password.length < 8)
         return { ok: false, error: 'Password must be at least 8 characters.' }
-      useGame.getState().setProfile(name, email, false)
-      return { ok: true }
-    },
 
-    /** Local adapter: sign-in only checks format + known email; no secret is stored. */
+      if (!isSupabaseConfigured) {
+        useGame.getState().setProfile(name, email, false)
+        return { ok: true }
+      }
+
+      const { error: signUpError } = await supabase.auth.signUp({
+        email,
+        password: input.password,
+        options: { data: { full_name: name } },
+      })
+      if (signUpError) {
+        return { ok: false, error: signUpError.message ?? 'Could not create your account.' }
+      }
+
+      const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+        email,
+        password: input.password,
+      })
+      if (signInError) {
+        return { ok: false, error: signInError.message ?? 'Account created — please sign in.' }
+      }
+
+      const user = signInData.session?.user
+      if (user) {
+        const displayName = user.user_metadata?.full_name || name || email.split('@')[0]
+        useGame.getState().setProfile(displayName, user.email ?? email, false)
+      } else {
+        useGame.getState().setProfile(name, email, false)
+      }
+      return { ok: true }
+    },    /** Local adapter: sign-in only checks format + known email; no secret is stored. */
     async signIn(input: SignInInput): Promise<AuthResult> {
       const email = input.email.trim().toLowerCase()
       if (!EMAIL_RE.test(email)) return { ok: false, error: 'Enter a valid email address.' }
-      if (input.password.length < 8)
-        return { ok: false, error: 'Password must be at least 8 characters.' }
-      const { profile, setProfile } = useGame.getState()
-      setProfile(profile.name || email.split('@')[0], email, false)
+      if (input.password.length < 8) return { ok: false, error: 'Password must be at least 8 characters.' }
+
+      if (!isSupabaseConfigured) {
+        const { profile, setProfile } = useGame.getState()
+        setProfile(profile.name || email.split('@')[0], email, false)
+        return { ok: true }
+      }
+
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password: input.password })
+      if (error) {
+        return { ok: false, error: error.message ?? 'Invalid email or password.' }
+      }
+
+      const user = data.session?.user
+      if (user) {
+        const displayName = user.user_metadata?.full_name || email.split('@')[0]
+        useGame.getState().setProfile(displayName, user.email ?? email, false)
+      } else {
+        const { profile, setProfile } = useGame.getState()
+        setProfile(profile.name || email.split('@')[0], email, false)
+      }
       return { ok: true }
     },
 
     async signOut(): Promise<AuthResult> {
+      if (isSupabaseConfigured) {
+        try {
+          await supabase.auth.signOut()
+        } catch {
+          // network/auth errors must not block the local sign-out path
+        }
+      }
       const { profile, setProfile } = useGame.getState()
-      setProfile(profile.name, '', profile.guest)
+      setProfile(profile.name, '', true)
       return { ok: true }
     },
   },
@@ -104,12 +157,47 @@ export const api = {
     list(): Session[] {
       return Object.values(useGame.getState().sessions)
     },
+
+    // backend: upsert /sessions/{code} row — used by the sync push handler
+    async push(code: string, session: Session): Promise<void> {
+      if (!isSupabaseConfigured) return
+      const { error } = await supabase
+        .from('sessions')
+        .upsert({ ...rowFromSession(session), code }, { onConflict: 'code' })
+      if (error) throw new Error(`sessions.push failed: ${error.message}`)
+    },
+
+    // backend: GET /sessions/{code} — lookup for joining from a fresh device
+    async find(code: string): Promise<Session | null> {
+      if (!isSupabaseConfigured) return null
+      const normalized = normalizeCode(code)
+      const { data, error } = await supabase
+        .from('sessions')
+        .select('*')
+        .eq('code', normalized)
+        .maybeSingle()
+      if (error || !data) return null
+      const session = parseRow(data as SessionRow)
+      const exists = useGame.getState().sessions[normalized]
+      if (!exists) {
+        useGame.setState((s) => ({
+          ...s,
+          sessions: { ...s.sessions, [normalized]: session },
+        }))
+      }
+      return session
+    },
   },
 
   questions: {
     // backend: POST /sessions/{code}/questions/import
     import(code: string, questions: ImportQuestionInput[]): void {
       useGame.getState().importQuestions(code, questions)
+    },
+
+    // backend: POST /sessions/{code}/questions/generate-defaults
+    generateDefaults(code: string): number {
+      return useGame.getState().generateDefaultQuestions(code)
     },
 
     // backend: DELETE /sessions/{code}/questions
