@@ -6,7 +6,7 @@ import { useGame } from '@/features/game/store'
 import { formatTime, joinUrl } from '@/lib/utils'
 
 function formatDuration(startedAt: number | null, endedAt: number | null): string {
-  if (!startedAt || !endedAt) return '—'
+  if (!startedAt || !endedAt) return 'Not recorded'
   const minutes = Math.round((endedAt - startedAt) / 60_000)
   return minutes < 1 ? '<1 min' : `${minutes} min`
 }
@@ -77,7 +77,7 @@ export function SummaryPage() {
   return (
     <div className="flex flex-col gap-6 pt-2">
       <Card className="hero-glow">
-        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#0060cc]">
+        <p className="text-[13px] font-semibold text-muted">
           Session complete
         </p>
         <h1 className="mt-2 text-3xl font-bold leading-tight text-ink">{session.name}</h1>
@@ -112,10 +112,10 @@ export function SummaryPage() {
                 className="rounded-2xl border border-line bg-elevated px-4 py-3.5"
               >
                 <div className="flex items-center justify-between gap-3">
-                  <span className="rounded-full border border-line bg-black/[0.04] px-2.5 py-0.5 font-mono text-[11px] text-[#0060cc]">
+                  <span className="rounded-full border border-line bg-black/[0.04] px-2.5 py-0.5 text-[13px] font-medium text-[#0060cc]">
                     {entry.category}
                   </span>
-                  <span className="shrink-0 font-mono text-[11px] text-muted">
+                  <span className="shrink-0 text-[13px] font-medium text-muted">
                     {formatTime(entry.answeredAt)}
                   </span>
                 </div>
@@ -152,7 +152,7 @@ export function SummaryPage() {
                   {player.name}
                 </span>
                 {player.id === session.hostId && (
-                  <span className="flex shrink-0 items-center gap-1 font-mono text-[11px] font-semibold uppercase tracking-widest text-warning">
+                  <span className="flex shrink-0 items-center gap-1 text-[13px] font-semibold text-warning">
                     <Crown size={14} />
                     Host
                   </span>

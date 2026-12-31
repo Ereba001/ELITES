@@ -9,8 +9,8 @@ import type { QuestionType } from '@/features/game/types'
 import { parseQuestionDocument } from '@/lib/csv'
 
 const FORMATS = ['CSV', 'TXT', 'MD', 'TSV', 'PDF', 'DOCX', 'XLSX']
-const SUPPORTED = new Set(['CSV', 'TXT', 'MD', 'TSV'])
-const FILE_EXTENSIONS = ['.csv', '.txt', '.md', '.tsv']
+const SUPPORTED = new Set(['CSV', 'TXT', 'MD', 'TSV', 'PDF'])
+const FILE_EXTENSIONS = ['.csv', '.txt', '.md', '.tsv', '.pdf']
 
 interface DraftRow {
   text: string
@@ -73,12 +73,12 @@ export function ImportPage() {
     return (
       <div className="flex flex-col gap-6 pt-2">
         <Card className="p-6">
-          <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#0060cc]">
+          <p className="text-[13px] font-semibold text-muted">
             Host only
           </p>
           <h1 className="mt-2 text-2xl font-bold text-ink">Import questions</h1>
           <p className="mt-1.5 text-sm text-muted leading-relaxed">
-            Deterministic parsing — you review every question before it commits.
+            You review every question before anything is added.
           </p>
         </Card>
         <EmptyState
@@ -136,7 +136,7 @@ export function ImportPage() {
     setPicked(null)
     const lower = file.name.toLowerCase()
     if (!FILE_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
-      const message = 'Unsupported file type. Use CSV, TXT, MD, or TSV.'
+      const message = 'Unsupported file type. Use CSV, TXT, MD, TSV, or PDF.'
       setFileError(message)
       toast.error(message)
       return
@@ -148,6 +148,18 @@ export function ImportPage() {
       return
     }
     try {
+      if (lower.endsWith('.pdf')) {
+        const { extractPdfText, pdfToQuestionText } = await import('@/features/import/pdf')
+        const text = pdfToQuestionText(await extractPdfText(file))
+        if (!text.trim()) {
+          const message = `No text found in ${file.name}. Scanned PDFs are not supported.`
+          setFileError(message)
+          toast.error(message)
+          return
+        }
+        ingest(text, file.name)
+        return
+      }
       ingest(await file.text(), file.name)
     } catch {
       const message = `Could not read ${file.name}.`
@@ -173,12 +185,12 @@ export function ImportPage() {
   return (
     <div className="flex flex-col gap-6 pt-2">
       <Card className="p-6">
-        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#0060cc]">
+        <p className="text-[13px] font-semibold text-muted">
           Host only
         </p>
         <h1 className="mt-2 text-2xl font-bold text-ink">Import questions</h1>
         <p className="mt-1.5 text-sm text-muted leading-relaxed">
-          Deterministic parsing — you review every question before it commits.
+          You review every question before anything is added.
         </p>
       </Card>
 
@@ -203,7 +215,7 @@ export function ImportPage() {
                     {draftCount} {draftCount === 1 ? 'question' : 'questions'} waiting
                   </p>
                   <p className="mt-0.5 text-xs text-muted">
-                    Parsed earlier — finish reviewing to add them.
+                    Parsed earlier. Finish reviewing to add them.
                   </p>
                 </div>
                 <Button size="sm" onClick={() => navigate(`/s/${session.code}/import/review`)}>
@@ -246,12 +258,13 @@ export function ImportPage() {
               <input
                 ref={fileRef}
                 type="file"
-                accept=".csv,.txt,.md,.tsv,text/csv,text/plain"
+                accept=".csv,.txt,.md,.tsv,.pdf,text/csv,text/plain,application/pdf"
                 className="hidden"
                 onChange={handleFileInput}
               />
-              <p className="font-mono text-[11px] text-muted">
-                Supported now: CSV, TXT, MD, TSV. PDF, DOCX, XLSX coming soon.
+              <p className="text-[13px] font-medium text-muted">
+                Supported now: CSV (category, question), TXT, MD, TSV, PDF. DOCX, XLSX
+                coming soon.
               </p>
               {fileError ? (
                 <p

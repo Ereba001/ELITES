@@ -1,164 +1,183 @@
-# ELITES — Backend Integration Runbook
+# ELITES — Backend Go-Live (Supabase)
 
-Everything the client needs to talk to Supabase is already funneled through
-`src/lib/api.ts`. Today every method is a **local adapter** (zustand store,
-device-only). To go live you replace method bodies only — signatures and return
-values never change, so **no page or store caller edits**. Ordered steps: §6.
+ELITES ships local-first (zustand + `localStorage`). This runbook covers the
+backend layer that makes it backend-connectable: schema, realtime multiplayer
+sync, and the exact steps to go live. The client talks to Supabase only
+through `src/lib/supabase.ts`, `src/lib/api.ts` and `src/features/sync/*`.
 
-## 1. Environment
+## Local mode vs backend mode
 
-Copy `.env.example` → `.env` and fill from Supabase **Project Settings → API**:
+- **Local mode (default, no `.env`)**: the app fully works offline. Sessions,
+  questions and profile persist in `localStorage` (zustand `persist`), tabs in
+  the same browser converge via `BroadcastChannel` + `storage` events, and every
+  Supabase path is a guarded no-op (§5). Nothing else changes.
+- **Backend mode**: fill `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` and
+  restart the dev server to flip on realtime sync (§1, §4): one `sessions` row
+  per game, inbound `postgres_changes` + a 2 s outbound poll. Unconfigured
+  builds never touch the network.
 
-```
-VITE_SUPABASE_URL=https://<ref>.supabase.co
-VITE_SUPABASE_ANON_KEY=<anon key>
-```
+Import is unrelated to the backend: the CSV category column and the PDF upload
+are client-side features (`src/lib/csv.ts`, `src/features/import/*`) that write
+to the local store like any other edit.
 
-- Without both vars the app runs local-only: `src/lib/supabase.ts` exports a
-  typed `supabase` proxy that throws a clear error on first use (never a junk
-  client), and `AuthProvider` skips session loading (`isSupabaseConfigured`).
-- Restart `vite` after editing `.env`. Never commit `.env`; never put the
-  service-role key in a `VITE_` var.
+## 1. Go-live steps (exact)
 
-## 2. Table design (columns from `src/features/game/types.ts`)
+1. **Create the project** — <https://supabase.com> → *New project* → wait for
+   it to finish booting.
+2. **Run the migration** — *SQL Editor* → paste all of
+   `supabase/migrations/0001_init.sql` → **Run**. It is re-runnable (guards
+   indexes, policies and the realtime publication). Sanity checks:
+   ```sql
+   select code, status from public.sessions;  -- empty result, no error
+   select * from pg_publication_tables
+    where schemaname = 'public' and tablename = 'sessions';  -- pubname = supabase_realtime
+   ```
+3. **Copy credentials into `.env`** — *Project Settings → API* → copy
+   **Project URL** and **anon public** key over the placeholders:
+   ```env
+   # Get these from https://supabase.com → Project Settings → API
+   VITE_SUPABASE_URL=https://<ref>.supabase.co
+   VITE_SUPABASE_ANON_KEY=<anon key>
+   ```
+   `.env` is git-ignored (`.gitignore` lists `.env` / `.env.*` and keeps
+   `!.env.example`). Never commit it; never put the service-role key in a
+   `VITE_` var.
+4. **Restart the dev server** (`npm run dev`, port 5173) — Vite reads `.env`
+   at startup. Confirm the console no longer prints
+   `[supabase] Missing VITE_SUPABASE_URL ...`.
+5. **Verify sync** — open the app in two browser profiles. Create/edit/spin a
+   session in one; within ~2 s the other converges. DevTools → Network shows
+   `sessions` upserts only for sessions whose JSON actually changed.
 
-Store timestamps are epoch **milliseconds** (`number`); server columns use
-`timestamptz` (convert on write) or `bigint` ms — pick one and be consistent.
+## 2. Schema choice — one `sessions` row per game
 
-**profiles** — `id uuid PK references auth.users`, `name text not null`,
-`email text` (mirror of `auth.users.email`), `created_at timestamptz default now()`.
-No password column, ever (see §7). Guest identities stay device-local in the
-store until you decide to persist them.
+`supabase/migrations/0001_init.sql` creates a **single `public.sessions`
+table**: each game is one row — scalar columns for what the app filters/sorts
+on, `jsonb` columns for the nested documents from `src/features/game/types.ts`.
 
-**sessions** — `code text PK` (`EL-XXXX`), `host_id text not null`, `name text`,
-`description text`, `date text`, `time text`, `venue text`,
-`status text check (in ('draft','scheduled','live','paused','completed','cancelled'))`,
-`categories text[]`, `stats jsonb` (`{revealed, answered, skipped, invitesSent, invitesAccepted}`),
-`created_at/started_at/ended_at timestamptz` (`started_at`/`ended_at` nullable).
+| column | maps to `Session` |
+| --- | --- |
+| `code text PK` | `code` (`EL-XXXX`) |
+| `host_id text` | `hostId` (per-tab UUID today) |
+| `name / description / date / time / venue text` | same-named fields |
+| `status text` + CHECK | `status` |
+| `turn_index int` | `turnIndex` |
+| `categories / players / questions / history / invitations jsonb` | same-named arrays |
+| `round jsonb` (nullable) | `round` |
+| `stats jsonb` | `stats` |
+| `created_at / started_at / ended_at bigint` (epoch **ms**) | `createdAt / startedAt / endedAt` |
+| `scheduled_at timestamptz` | reserved (not in `Session` yet; sync never overwrites it) |
+| `updated_at timestamptz` | sync bookkeeping, set by the client on push (not in `Session`) |
 
-**session_players** — `session_code text FK → sessions`, `player_id text`,
-`name text`, `joined_at timestamptz`; `PK (session_code, player_id)`.
+Why one jsonb document row instead of normalized tables
+(`session_players` / `questions` / `rounds` / …):
 
-**questions** — `id uuid PK`, `session_code text FK`, `text text`,
-`category text`, `type text check (in ('general','personal','ask_someone'))`,
-`used boolean default false`, `position int`.
+- The store already treats a `Session` as one document; a row mirrors it 1:1,
+  so the outbound upsert and the inbound apply are lossless with no joins.
+- One row = one realtime topic, one upsert per change — the simplest thing
+  that works for a party game (dozens of sessions, tens of questions).
+- `bigint` epoch-ms timestamps round-trip exactly against `Date.now()`
+  (no `timestamptz` conversion drift); `updated_at` stays server-style
+  `timestamptz` because only the server needs to read it.
+- Normalized tables + per-table realtime remain the upgrade path once game
+  logic must be server-authoritative (§6).
 
-**rounds** (one active round per session) — `session_code text PK FK`,
-`spin_by text`, `spin_by_name text`, `category text`,
-`phase text check (in ('category','revealed'))`, `question_id uuid null`,
-`started_at timestamptz`.
+Indexes: `sessions_status_idx (status)`, `sessions_created_at_idx (created_at desc)`.
 
-**invitations** — `id uuid PK`, `session_code text FK`, `question_id uuid`,
-`from_id text`, `from_name text`, `to_id text`, `to_name text`,
-`status text check (in ('pending','accepted','declined'))`,
-`created_at timestamptz`.
+## 3. RLS — pragmatic party-game policy
 
-**history** — `id bigserial PK`, `session_code text FK`, `question_id uuid`,
-`text text`, `category text`, `type text`, `spin_by_name text`,
-`answered_at timestamptz`.
+RLS is enabled on `sessions` with three policies granting **`anon` and
+`authenticated`** `select`, `insert` and `update` (`using (true)` /
+`with check (true)`). **Justification:** ELITES sessions are joined *by code*
+— the code is the capability. Whoever knows `EL-XXXX` is a participant; the
+current app has no server-side user identity for players (ids are per-tab
+UUIDs, guests never sign in). Per-user RLS would lock out exactly the flow the
+app ships today. This is a deliberate v0 trade-off: open table, gated later by
+auth (§6). Note there is intentionally **no `delete` policy** — the client
+never issues remote deletes yet.
 
-## 3. Mapping: `api.ts` → Supabase
+## 4. How sync works (`src/features/sync/*`)
 
-| api.ts method | Supabase table / RPC | Auth |
-| --- | --- | --- |
-| `api.auth.signUp` | `auth.signUp` + insert `profiles` | public |
-| `api.auth.signIn` | `auth.signInWithPassword` | public |
-| `api.auth.signOut` | `auth.signOut` | JWT |
-| `api.sessions.create` | insert `sessions` + `session_players` (host row) — or RPC `create_session` | JWT |
-| `api.sessions.join` | upsert `session_players` (read `sessions` for status) | JWT (guest = anon until profiles exist) |
-| `api.sessions.leave` | delete `session_players` row for self | JWT / member |
-| `api.sessions.update` | update `sessions` by `code` | JWT, host only |
-| `api.sessions.delete` | delete `sessions` (cascade) | JWT, host only |
-| `api.sessions.list` | select `sessions` where I'm host or player | JWT |
-| `api.questions.import` | insert `questions` (bulk) + merge `categories` | JWT, host only |
-| `api.questions.clear` | delete `questions` where `session_code = ?` | JWT, host only |
-| `api.game.spin` | RPC `spin_round(code)` → picks category, upserts `rounds` | JWT, member |
-| `api.game.reveal` | RPC `reveal_question(code)` → picks question, sets `used`, phase `revealed` | JWT, member |
-| `api.game.answer` | RPC `mark_answered(code)` → append `history`, clear `rounds`, bump stats | JWT, member |
-| `api.game.skip` | RPC `skip_round(code)` → clear `rounds`, bump `stats.skipped` | JWT, member |
-| `api.game.invite` | insert `invitations` | JWT, member |
-| `api.game.respond` | update `invitations.status` (only `to_id = auth.uid()`/my player id) | JWT, invitee |
+Every path is guarded by `isSupabaseConfigured()`; unconfigured means zero
+behavior change.
 
-The spin/reveal/answer/skip RPCs exist because they do server-side randomness
-and multi-step updates atomically — keep the exact same return shapes the store
-returns today (`spin → string|null`, `join → {ok, error?}`, rest → `void`).
-
-## 4. Realtime (replaces cross-tab `storage` sync)
-
-Today `useCrossTabSync()` in `store.ts` rehydrates on `window` `storage` events
-(zustand `partialize` persists `profile`, `sessions`, `activeCode`).
-
-Tomorrow, per open session:
+**Inbound (realtime)** — `RealtimeSync.tsx` subscribes once:
 
 ```ts
-supabase
-  .channel(`session:${code}`)
-  .on('postgres_changes', { event: '*', schema: 'public', table: 'sessions', filter: `code=eq.${code}` }, apply)
-  .on('postgres_changes', { event: '*', schema: 'public', table: 'session_players', filter: `session_code=eq.${code}` }, apply)
-  .on('postgres_changes', { event: '*', schema: 'public', table: 'questions',   filter: `session_code=eq.${code}` }, apply)
-  .on('postgres_changes', { event: '*', schema: 'public', table: 'rounds',      filter: `session_code=eq.${code}` }, apply)
-  .on('postgres_changes', { event: '*', schema: 'public', table: 'invitations', filter: `session_code=eq.${code}` }, apply)
-  .on('postgres_changes', { event: '*', schema: 'public', table: 'history',     filter: `session_code=eq.${code}` }, apply)
-  .subscribe()
+supabase.channel('elites:sync')
+  .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'sessions' },
+      payload => apply parseRow(payload.new) via useGame.getState().updateSession(code, parsed))
 ```
 
-- **Server state** (fetched + subscribed): `sessions`, `session_players`,
-  `questions`, `rounds`, `invitations`, `history`.
-- **Local-only state** (stays in the store): `profile`, `activeCode`, `myId`.
+`rows.ts::parseRow` converts snake_case columns + jsonb back into the
+`Session` shape (field order matches `createSession`, so hashes stay stable).
+After applying, the resulting store row is hashed into `lastSent`.
 
-## 5. Auth flow
+**Outbound (2 s poll fallback)** — same component runs `setInterval(2000)`:
+for every `useGame.getState().sessions` entry, if
+`hashSession(session) !== lastSent.get(code)` → `getPushHandler()(code, session)`
+→ `api.sessions.push` → `supabase.from('sessions').upsert(row, { onConflict: 'code' })`.
+On success the hash is recorded; on failure it is not, so the next tick
+retries. Unchanged sessions are never written.
 
-- `api.auth.signUp` → `supabase.auth.signUp({ email, password, options: { data: { name } } })`
-  then upsert the `profiles` row. `api.auth.signIn` → `signInWithPassword`.
-  Same validation errors as today, same `{ ok, error? }` shape.
-- JWT attaches automatically: supabase-js sends `apikey: <anon>` +
-  `Authorization: Bearer <access token>` on every REST, RPC and Realtime
-  request; RLS reads `auth.uid()`. `AuthProvider` already mirrors the session
-  via `onAuthStateChange` and `useAuth()` exposes `session`/`user`/`signOut`.
-- **Signed-in semantics stay profile-based** (guest vs email in the zustand
-  `profile`); `signOut` clears the email and keeps the guest flag.
-- `hasPassword` on the profile was **skipped**: `setProfile` lives in
-  `store.ts` (read-only here), so the flag can't be persisted without touching
-  it. If wanted later: add `hasPassword` to `Profile` in
-  `features/game/types.ts`, to `setProfile` in `store.ts`, set `true` in
-  `api.auth.signUp/signIn`. Never store the password itself — existence of a
-  Supabase session/user is the signal.
+**Loop prevention** — the `lastSent: Map<code, hash>` in `push.ts` is updated
+(a) after every successful outbound push, and (b) after every inbound apply,
+always using the hash of the *store* object. An echo of our own write
+therefore matches `lastSent` and is never re-upserted; a remote write is
+applied once and only pushed back if it later changes locally. Both sides hash
+store-state objects with the same `hashSession`, so key order can never cause
+a spurious mismatch.
 
-## 6. Migration checklist
+**Instant push (future store wiring)** — `push.ts` exports
+`registerPushHandler` / `getPushHandler`, and the Supabase upsert
+(`pushSession`, which dedups via `lastSent`) is registered as the default
+handler at module load. When the store later wants zero-latency sync it calls
+`getPushHandler()?.(code, session)` right after mutating — the 2 s poll stays
+as the fallback and dedup prevents double-writes.
 
-1. **Fill env** — copy `.env.example` → `.env`, set `VITE_SUPABASE_URL` and
-   `VITE_SUPABASE_ANON_KEY`, restart dev server. Confirm no
-   `[supabase] Missing …` console error.
-2. **Swap `api.ts` bodies** — replace each local-adapter body with the §3
-   Supabase call (auth first, then sessions/questions/game). Keep signatures
-   and return values byte-identical; nothing else imports change.
-3. **Move sessions out of localStorage** — remove `sessions` (and later
-   `activeCode`) from `partialize` in `store.ts`; hydrate from
-   `api.sessions.list()` on boot; drop `useCrossTabSync()` once §4 Realtime
-   is live.
-4. **RLS policies sketch** (enable RLS on every table):
-   - `profiles`: select/update where `id = auth.uid()`; insert on signup.
-   - `sessions`: select where host or member (join `session_players`);
-     insert where `host_id = auth.uid()`; update/delete where host.
-   - `session_players`: select for session members; insert/delete for self
-     (join gate) — host can remove others.
-   - `questions`, `history`: select for members; write where session host
-     (`questions.import`/`clear` are host-only; `history` written via RPC).
-   - `rounds`: select for members; write only through SECURITY DEFINER RPCs
-     (`spin_round`, `reveal_question`, `mark_answered`, `skip_round`).
-   - `invitations`: select where `from_id`/`to_id` is me; insert as sender;
-     update only `to_id = auth.uid()` (status columns restricted).
-5. **Remove local adapters** — delete the store-delegating bodies once every
-   method is server-backed; keep `api.ts` as the only import surface (pages
-   must never call `supabase` directly).
+**Conflict model** — last write wins per row (whole document). Two devices
+editing the same session inside the 2 s window: the later upsert overwrites.
+Acceptable for a party game; server-authoritative RPCs are the hardening path.
 
-## 7. Security notes
+**`api.ts`** — `api.sessions.push(code, session)` was added to the existing
+sessions layer; every other export is unchanged (still local adapters).
 
-- **Never persist passwords client-side** — today `api.auth.*` only validates
-  format; keep it that way (no password in zustand/localStorage).
-- **RLS on every table from day one**; the anon key is public, so column-level
-  auth is the real boundary, not the API layer.
-- **Rate limits**: add Supabase rate limiting / Edge Function guards on
-  `spin_round` and `join` (spam-prone); validate input lengths server-side.
-- Host-only mutations (update/delete session, import/clear questions) must be
-  enforced in RLS/RPCs, not just in the UI.
+## 5. Local-only fallback
+
+- No `.env` (or empty vars) → `isSupabaseConfigured === false`; the exported
+  `supabase` is a typed throwing proxy — never a junk client.
+- `RealtimeSync`'s effect returns immediately: no channel, no interval.
+- `pushSession` and `api.sessions.push` return before any network call.
+- Store, pages and auth behave exactly like the device-only build.
+- Caveat: placeholder values in `.env` count as *configured* — the client will
+  attempt (and fail) sync until real credentials replace them.
+
+## 6. Remaining hardening (not in this pass)
+
+1. **Auth** — wire `api.auth.signUp/signIn` to `supabase.auth.*`, persist a
+   `profiles` table, make `host_id` / player ids = `auth.uid()`.
+2. **Per-user RLS** — replace the open policies: `sessions` select/insert
+   where host or member (via a `session_players` table), update/delete
+   host-only; add a `delete` policy; validate `status` transitions server-side.
+3. **Session discovery** — inbound only *updates* rows the device already
+   holds (`updateSession` no-ops otherwise) and only listens for `UPDATE`.
+   Joining on a fresh device needs `api.sessions.list()` → select-by-code plus
+   an `INSERT` listener.
+4. **Server-authoritative game logic** — move spin/reveal/answer/skip into
+   `SECURITY DEFINER` RPCs (server randomness + atomicity) so concurrent
+   clients stop relying on whole-document last-writer-wins.
+5. **Rate limits / input validation** server-side; never ship the service-role
+   key to the client.
+
+## 7. File map
+
+| file | role |
+| --- | --- |
+| `.env` | `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` (git-ignored) |
+| `supabase/migrations/0001_init.sql` | schema + RLS + realtime publication |
+| `src/lib/supabase.ts` | client + `isSupabaseConfigured` (read-only here) |
+| `src/lib/api.ts` | data-access layer; `sessions.push` added |
+| `src/features/sync/rows.ts` | `Session` ⇄ row conversion + `hashSession` |
+| `src/features/sync/push.ts` | push-handler registry + deduped Supabase upsert |
+| `src/features/sync/RealtimeSync.tsx` | inbound channel + 2 s outbound poll |
+| `src/features/auth/AuthProvider.tsx` | mounts `<RealtimeSync />` |

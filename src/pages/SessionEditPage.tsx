@@ -34,6 +34,31 @@ function SessionEditForm({ session }: { session: Session }) {
   const [saving, setSaving] = useState(false)
   const [errors, setErrors] = useState<Errors>({})
 
+  const editable = session.status === 'draft' || session.status === 'scheduled'
+  if (!editable) {
+    return (
+      <div className="flex flex-col gap-6 pt-2">
+        <div>
+          <SectionLabel>Host only</SectionLabel>
+          <h1 className="font-display text-3xl font-bold leading-tight text-ink">
+            Editing is closed
+          </h1>
+          <p className="mt-1.5 text-sm text-muted">
+            Once an event goes live its details are locked, so nobody mid-game
+            sees the plans change.
+          </p>
+        </div>
+        <Button
+          fullWidth
+          size="lg"
+          onClick={() => navigate(`/s/${session.code}`)}
+        >
+          Back to session
+        </Button>
+      </div>
+    )
+  }
+
   const allCategories = [
     ...DEFAULT_CATEGORIES,
     ...session.categories.filter((c) => !DEFAULT_CATEGORIES.includes(c)),

@@ -21,7 +21,7 @@ import { toast } from 'sonner'
 import { Avatar, Badge, Button, Card, SectionLabel, Sheet } from '@/components/ui'
 import { useGame } from '@/features/game/store'
 import type { Session, SessionStatus } from '@/features/game/types'
-import { formatDate, formatTime, joinUrl } from '@/lib/utils'
+import { formatDate, formatTime, joinUrl, statusLabel } from '@/lib/utils'
 
 const STATUS_TONE: Record<SessionStatus, 'default' | 'cyan' | 'success' | 'warning' | 'pink'> = {
   draft: 'default',
@@ -49,6 +49,7 @@ export function SessionDetailsPage() {
   const session = useGame((s) => (sessionId ? s.sessions[sessionId] : undefined))
   const myId = useGame((s) => s.myId)
   const startSession = useGame((s) => s.startSession)
+  const generateDefaultQuestions = useGame((s) => s.generateDefaultQuestions)
   const pauseSession = useGame((s) => s.pauseSession)
   const resumeSession = useGame((s) => s.resumeSession)
   const endSession = useGame((s) => s.endSession)
@@ -65,6 +66,8 @@ export function SessionDetailsPage() {
   const ts = eventTimestamp(session)
   const status = session.status
   const canManage = status === 'draft' || status === 'scheduled'
+  const revealCode = !canManage
+  const needsQuestions = canManage && session.questions.length === 0
   const inPlayers = session.players.some((p) => p.id === myId)
   const canRejoin = (status === 'live' || status === 'paused') && !inPlayers
 
@@ -127,7 +130,7 @@ export function SessionDetailsPage() {
           {status === 'live' && (
             <span className="live-dot mr-1 inline-block h-1.5 w-1.5 rounded-full bg-[#34D399]" />
           )}
-          {status}
+          {statusLabel(status)}
         </Badge>
         <h1 className="mt-2 font-display text-3xl font-bold leading-tight text-ink">
           {session.name}
@@ -158,25 +161,37 @@ export function SessionDetailsPage() {
           )}
         </div>
 
-        <div className="rounded-xl border border-line bg-surface px-4 py-3">
-          <p className="font-mono text-[11px] font-semibold uppercase tracking-widest text-muted">
-            Room code
-          </p>
-          <p className="mt-1 font-mono text-xl font-bold tracking-[0.14em] text-ink">
-            {session.code}
-          </p>
-        </div>
+        {revealCode ? (
+          <>
+            <div className="rounded-xl border border-line bg-surface px-4 py-3">
+              <p className="text-[13px] font-semibold text-muted">
+                Room code
+              </p>
+              <p className="mt-1 font-mono text-xl font-bold tracking-[0.14em] text-ink">
+                {session.code}
+              </p>
+            </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <Button variant="secondary" onClick={copyCode}>
-            <Copy size={16} />
-            Copy code
-          </Button>
-          <Button variant="secondary" onClick={shareInvite}>
-            <Share2 size={16} />
-            Share
-          </Button>
-        </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="secondary" onClick={copyCode}>
+                <Copy size={16} />
+                Copy code
+              </Button>
+              <Button variant="secondary" onClick={shareInvite}>
+                <Share2 size={16} />
+                Share
+              </Button>
+            </div>
+          </>
+        ) : (
+          <div className="rounded-xl border border-dashed border-line bg-surface px-4 py-3">
+            <p className="text-sm font-semibold text-ink">No room code yet</p>
+            <p className="mt-1 text-[13px] leading-relaxed text-muted">
+              Your room code, join link and QR code appear here as soon as the
+              event goes live.
+            </p>
+          </div>
+        )}
       </Card>
 
       <Card>
@@ -206,11 +221,36 @@ export function SessionDetailsPage() {
 
           {canManage && (
             <>
+              {needsQuestions && (
+                <Card className="border-dashed">
+                  <p className="text-sm font-semibold text-ink">
+                    Your question deck is empty
+                  </p>
+                  <p className="mt-1 text-[13px] leading-relaxed text-muted">
+                    Generate a starter deck picked at random from our question
+                    sources, import your own, or write a few by hand.
+                  </p>
+                  <Button
+                    fullWidth
+                    className="mt-3"
+                    onClick={() => {
+                      const count = generateDefaultQuestions(session.code)
+                      if (count > 0) toast.success(`Added ${count} questions to your deck`)
+                      else toast.error('Could not generate questions just now')
+                    }}
+                  >
+                    Generate default questions
+                  </Button>
+                </Card>
+              )}
               <Button
                 fullWidth
                 size="lg"
                 onClick={() => {
-                  startSession(session.code)
+                  if (!startSession(session.code)) {
+                    toast.error('Add some questions to your deck before going live')
+                    return
+                  }
                   toast.success('Session is live')
                   navigate(`/s/${session.code}/lobby`)
                 }}

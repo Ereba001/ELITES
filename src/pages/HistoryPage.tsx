@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { Badge, Button, Card, Chip, EmptyState, Sheet } from '@/components/ui'
 import { useGame } from '@/features/game/store'
 import type { Session, SessionStatus } from '@/features/game/types'
-import { formatDate, formatTime } from '@/lib/utils'
+import { formatDate, formatTime, statusLabel } from '@/lib/utils'
 
 type Filter = 'all' | SessionStatus
 
@@ -104,8 +104,12 @@ export function HistoryPage() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[15px] font-semibold text-ink">{session.name}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-                      <span className="font-mono">{session.code}</span>
-                      <span aria-hidden="true">·</span>
+                      {session.status !== 'draft' && session.status !== 'scheduled' && (
+                        <>
+                          <span className="font-mono">{session.code}</span>
+                          <span aria-hidden="true">·</span>
+                        </>
+                      )}
                       <span>
                         {formatDate(ts)} · {formatTime(ts)}
                       </span>
@@ -114,7 +118,7 @@ export function HistoryPage() {
                       <span>{session.players.length} players</span>
                     </div>
                   </div>
-                  <Badge tone={STATUS_TONE[session.status]}>{session.status}</Badge>
+                  <Badge tone={STATUS_TONE[session.status]}>{statusLabel(session.status)}</Badge>
                   <ChevronRight size={16} className="shrink-0 text-muted" />
                 </Link>
                 {canDelete && (

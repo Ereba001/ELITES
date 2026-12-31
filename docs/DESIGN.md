@@ -122,19 +122,19 @@ Rules: **no gradient CTAs** (flat `bg-accent`); gradient *surfaces* allowed only
 
 | Route | Screen | Must-have |
 |---|---|---|
-| `/` | Home (dashboard) | Two-line greeting ("Good morning" / name), avatar + hosted chip, **violet→blue gradient hero card** (active session → Enter/Resume, else Start a new night), **2×2 gradient quick-action tiles** (violet Create / blue Join / teal Import / amber History), 3 stat tiles, 3 recent sessions + EmptyState, staggered motion, `pb-28` |
+| `/` | Home (dashboard) | Two-line greeting (time-based "Good morning/afternoon/evening" + "Welcome back, name"), avatar + hosted chip, **violet→blue gradient hero card** (active session → Enter/Resume, else Start a new night), **2×2 gradient quick-action tiles** (violet Create / blue Join / teal Import / amber History), 3 stat tiles, 3 recent sessions + EmptyState, staggered motion, `pb-28` |
 | `/login` | Auth | Standalone: back pill, ELITES editorial wordmark, iOS segmented Sign in/Sign up, paper form (no card), blue pill CTA, hairline divider + guest secondary, 12px footnote |
 | `/profile` | Profile & settings | Avatar, name/email edit, guest badge, stats, clear-data |
-| `/history` | My Sessions | Status-filtered list, each row: name, code, date, badge, tap → details |
+| `/history` | My Sessions | Status-filtered list, each row: name, code (hidden while draft/scheduled), date, badge, tap → details |
 | `/new` | Create session | Form: name, description, date, time, venue + category chips; one full-width Create CTA |
-| `/s/:id` | Session details (host hub) | Status badge, meta, actions: Edit / Manage questions / Import / **Start** (or Resume/End by status), share code |
-| `/s/:id/edit` | Edit session | Prefilled form → `updateSession` |
+| `/s/:id` | Session details (host hub) | Status badge, meta, actions: Edit / Manage questions / Import / **Start** (or Resume/End by status), share code; room code shown once status leaves draft/scheduled (dashed "No room code yet" note while draft/scheduled); empty deck shows a dashed card with a **Generate default questions** button |
+| `/s/:id/edit` | Edit session | Prefilled form → `updateSession`; editable only while draft/scheduled, later statuses get an "Editing is closed" lock screen |
 | `/s/:id/manage` | Category & question manager | Tabs: Categories (add/remove chips) · Questions (list, add, delete) |
-| `/s/:id/import` | Upload questions | Dropzone/paste → CSV/TXT via `parseQuestionDocument`; honest note: PDF/DOCX/XLSX not yet supported |
+| `/s/:id/import` | Upload questions | Dropzone/paste → CSV/TXT/MD/TSV/PDF via `parseQuestionDocument` (PDF extracted client-side with a dynamic `pdfjs-dist` import); DOCX/XLSX chips shown as coming soon; scanned/image-only PDFs rejected with a toast ("Scanned PDFs are not supported") |
 | `/s/:id/import/review` | Import review | Parsed rows, per-row delete, category remap, Confirm → `importQuestions` |
-| `/s/:id/lobby` | QR lobby | Big mono room code, QR (`qrcode.react`, encodes `joinUrl`), player stack, invite sheet, host: Start game; participant: waiting state |
+| `/s/:id/lobby` | QR lobby | Big mono room code + QR (`qrcode.react`, encodes `joinUrl`) only while live/paused; draft/scheduled shows a dashed "No room code yet" note instead; player stack, invite sheet, host: Start game; participant: waiting state |
 | `/join` | Join session | Code input (default mode) + Scan tab (camera `BarcodeDetector`→`zxing-wasm`, always-visible manual fallback); reads `?code=` |
-| `/s/:id/play` | Play | Turn engine: only spinner can Spin/Reveal/Answer/Skip/AskSomeone; others see read-only question + invitation controls (pending → Accept/Decline); spinner-only UI `opacity` dim on wheel, no `0.35` blackout; phase machine: spin → category flash → Reveal Question → question card (largest) + Answered/Skip + Ask Someone → next spin; end → summary |
+| `/s/:id/play` | Play | Turn-based spin: any player spins when it is their turn (`spinnerId`); Spin is blocked while a round is active or status is not live; only the spinner can Reveal/Answer/Skip/AskSomeone; others see read-only question + invitation controls (pending → Accept/Decline); spinner-only UI `opacity` dim on wheel, no `0.35` blackout; phase machine: spin → category flash → Reveal Question → question card (largest) + Answered/Skip + Ask Someone → next spin; end → summary |
 | `/s/:id/summary` | Summary | hero-glow headline, stats (questions/answered/time), ranked player rows, Share + New session CTAs |
 
 Ask Someone = `Sheet` listing players (avatar rows, invite buttons) + pending invitations with accept/decline. Incoming invites arrive as `sonner` toasts + badge.
@@ -152,7 +152,7 @@ Ask Someone = `Sheet` listing players (avatar rows, invite buttons) + pending in
 - **Loading**: button spinner; no full-page spinners needed (local store).
 - **Empty**: `EmptyState` with real CTA (e.g. My Sessions → "Create your first session").
 - **Error**: inline under field (`Input` error) or `sonner` toast for actions (join failure, import parse fail).
-- **Offline**: AppShell banner; actions still work locally (localStorage) — banner is informational.
+- **Offline**: AppShell banner; actions still work locally (localStorage), banner is informational. Tabs in the same browser converge via `BroadcastChannel` (`features/game/sync.ts`) plus `storage` event rehydrate (`useCrossTabSync`).
 - **Permission denied (camera)**: scanner pane shows explanation + focuses manual code input.
 
 ## 10. Anti-slop checklist (run before shipping)
@@ -173,3 +173,18 @@ Ask Someone = `Sheet` listing players (avatar rows, invite buttons) + pending in
 - [ ] Every light hover has a `dark:hover` twin (`dark:hover:bg-white/[0.05–0.07]`)
 - [ ] Live game (`status live|paused` + I'm a player): bottom nav replaced by Leave bar (session name, ROUND n · n players, "Leave game")
 - [ ] Bottom nav hidden during live game; Leave → home; rejoin from session details
+
+---
+
+## 11. Import formats
+
+Host-only import at `/s/:id/import`. Parsed rows go to `/s/:id/import/review` (per-row delete, category remap) and are only added after Confirm. Parser: `src/lib/csv.ts` (`parseQuestionDocument`).
+
+| Format | Behavior |
+|---|---|
+| CSV / TSV | Header row, case-insensitive, any column order: text from `question` / `text` / `prompt`, category from `category` / `categories` / `topic`, optional type from `type` / `tag`. Headerless fallback: two-column `category, question` rows (three-column `category, question, type` also accepted). Delimiters: comma, semicolon or tab (auto-detected from the first lines). Quoted cells may contain the delimiter; `""` escapes a quote. BOM and CRLF tolerated. |
+| TXT / MD | One question per line. `Category: X` (or `Category - X`) lines switch the current category. Trailing tags `[personal]`, `[ask_someone]`, `[general]` set the question type. Numbered prefixes (`1. `, `2) `) are stripped. |
+| PDF | Text-based PDFs only, extracted client-side with `pdfjs-dist` (dynamic import, Vite worker). Lines ending in `?` become questions; a short label line (≤40 chars, no `.` `!` `?`) directly before a `?` line becomes a `Category:` marker; existing `Category:` markers pass through. Scanned/image-only PDFs extract no text and are rejected with a toast. |
+| DOCX / XLSX | Shown on the dropzone as coming soon; not accepted. |
+
+Rows without a category fall back to the first known session category, else `General`. Categories that do not match a session category are flagged `unmatchedCategory` for remap on the review page. Both CSV category columns and PDF extraction are client-side features; they do not touch the backend (see `docs/BACKEND.md`).

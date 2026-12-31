@@ -18,9 +18,9 @@ interface DraftRow extends StoredRow {
 }
 
 const TYPE_LABEL: Record<QuestionType, string> = {
-  general: 'general',
-  personal: 'personal',
-  ask_someone: 'ask someone',
+  general: 'General',
+  personal: 'Personal',
+  ask_someone: 'Ask someone',
 }
 
 const TYPE_TONE: Record<QuestionType, 'default' | 'accent' | 'pink'> = {
@@ -196,7 +196,7 @@ export function ImportReviewPage() {
                   </div>
                   <div className="mt-2.5 flex flex-wrap items-center gap-2">
                     <Badge tone={TYPE_TONE[row.type]}>{TYPE_LABEL[row.type]}</Badge>
-                    {isNew && <Badge tone="warning">new</Badge>}
+                    {isNew && <Badge tone="warning">New</Badge>}
                     <span className="min-w-0 flex-1" />
                     <select
                       aria-label="Category"
@@ -227,7 +227,7 @@ export function ImportReviewPage() {
         <Button fullWidth disabled={!canCommit} onClick={handleImport}>
           Add {total} {total === 1 ? 'question' : 'questions'}
         </Button>
-        {!isHost && <p className="text-center font-mono text-[11px] text-muted">Host only</p>}
+        {!isHost && <p className="text-center text-[13px] font-medium text-muted">Host only</p>}
         {isHost && anyEmpty && (
           <p className="text-center font-mono text-[11px] text-[#FBBF24]">
             Choose a category for every question.

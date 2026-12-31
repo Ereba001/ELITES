@@ -1,32 +1,34 @@
-# React + TypeScript + Vite
+# ELITES
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+ELITES is a local-first party game for get-togethers. Create a session, spin the wheel for a category, reveal a question, answer it or invite another player. No account required; sessions persist in the browser.
 
-Currently, two official plugins are available:
+## Quick start
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Features
+
+- Turn-based wheel: any player spins on their turn, one round at a time
+- Room codes and QR join for live sessions, with a manual code fallback
+- Question import: CSV, TXT, MD, TSV and text-based PDF (scanned PDFs unsupported)
+- Draft sessions with a one-tap "Generate default questions" starter deck
+- Light and dark themes
+- Local-first storage with same-browser tab sync (BroadcastChannel + storage events)
+- Backend-ready: optional Supabase realtime sync, fully optional
+
+## Import formats
+
+CSV headers, PDF rules and TXT layout are documented in [docs/DESIGN.md](docs/DESIGN.md#import-formats) (section 11, Import formats).
+
+## Backend
+
+The app runs entirely without a backend. Adding Supabase flips on realtime sync across devices; see [docs/BACKEND.md](docs/BACKEND.md).
+
+## Links
+
+- Design system and import formats: [docs/DESIGN.md](docs/DESIGN.md)
+- Backend go-live runbook: [docs/BACKEND.md](docs/BACKEND.md)
+- Repository: https://github.com/Ereba001/ELITES

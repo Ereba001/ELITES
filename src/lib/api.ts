@@ -60,7 +60,7 @@ export const api = {
         return { ok: true }
       }
 
-      const { error: signUpError } = await supabase.auth.signUp({
+      const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
         email,
         password: input.password,
         options: { data: { full_name: name } },
@@ -69,12 +69,23 @@ export const api = {
         return { ok: false, error: signUpError.message ?? 'Could not create your account.' }
       }
 
+      // If sign-up already returned a session (email confirmations off), we are signed in.
+      if (signUpData.session?.user) {
+        const user = signUpData.session.user
+        const displayName = user.user_metadata?.full_name || name || email.split('@')[0]
+        useGame.getState().setProfile(displayName, user.email ?? email, false)
+        return { ok: true }
+      }
+
+      // Otherwise try to sign in immediately (works when confirmations are off but signUp
+      // didn't surface a session). If confirmations are on, this fails and the user can
+      // confirm + sign in manually.
       const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
         email,
         password: input.password,
       })
       if (signInError) {
-        return { ok: false, error: signInError.message ?? 'Account created — please sign in.' }
+        return { ok: false, error: signInError.message ?? 'Account created — please sign in to continue.' }
       }
 
       const user = signInData.session?.user

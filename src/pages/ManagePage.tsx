@@ -8,9 +8,9 @@ import { useGame } from '@/features/game/store'
 import type { QuestionType } from '@/features/game/types'
 
 const TYPE_LABEL: Record<QuestionType, string> = {
-  general: 'general',
-  personal: 'personal',
-  ask_someone: 'ask someone',
+  general: 'General',
+  personal: 'Personal',
+  ask_someone: 'Ask someone',
 }
 
 const TYPE_TONE: Record<QuestionType, 'default' | 'accent' | 'pink'> = {
@@ -31,6 +31,7 @@ export function ManagePage() {
   const addQuestion = useGame((s) => s.addQuestion)
   const removeQuestion = useGame((s) => s.removeQuestion)
   const clearQuestions = useGame((s) => s.clearQuestions)
+  const generateDefaultQuestions = useGame((s) => s.generateDefaultQuestions)
 
   const [filter, setFilter] = useState('')
   const [questionText, setQuestionText] = useState('')
@@ -88,6 +89,12 @@ export function ManagePage() {
     clearQuestions(session.code)
     setClearArmed(false)
     toast.success(`Cleared ${total} ${total === 1 ? 'question' : 'questions'}`)
+  }
+
+  const handleGenerateDefaults = () => {
+    const count = generateDefaultQuestions(session.code)
+    if (count > 0) toast.success(`Added ${count} questions to your deck`)
+    else toast.error('Could not generate questions just now')
   }
 
   const handleAddCategory = (event: FormEvent) => {
@@ -167,7 +174,7 @@ export function ManagePage() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-mono text-[11px] text-muted">
+            <p className="text-[13px] font-medium text-muted">
               {filtered.length}/{total} · {unused} unused
             </p>
             {isHost && total > 0 && (
@@ -190,7 +197,16 @@ export function ManagePage() {
               icon={<ListChecks size={22} />}
               title="No questions yet"
               description={
-                isHost ? 'Add your first question below.' : 'The host has not added questions yet.'
+                isHost
+                  ? 'Generate a starter deck, import a file, or add your first question below.'
+                  : 'The host has not added questions yet.'
+              }
+              action={
+                isHost ? (
+                  <Button type="button" onClick={handleGenerateDefaults}>
+                    Generate default questions
+                  </Button>
+                ) : undefined
               }
             />
           ) : filtered.length === 0 ? (
@@ -212,7 +228,7 @@ export function ManagePage() {
                       {question.used && (
                         <Badge tone="success">
                           <Check size={10} className="mr-1" />
-                          asked
+                          Asked
                         </Badge>
                       )}
                     </div>
@@ -223,7 +239,7 @@ export function ManagePage() {
                     >
                       {question.text}
                     </p>
-                    <p className="mt-1 font-mono text-[11px] text-muted">{question.category}</p>
+                    <p className="mt-1 text-[13px] font-medium text-muted">{question.category}</p>
                   </div>
                   {isHost && (
                     <button
@@ -283,7 +299,7 @@ export function ManagePage() {
             </form>
           ) : (
             <Card>
-              <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#0060cc]">
+              <p className="text-[13px] font-semibold text-muted">
                 Host only
               </p>
               <p className="mt-1.5 text-sm text-muted">
@@ -296,7 +312,7 @@ export function ManagePage() {
         <>
           {!isHost ? (
             <>
-              <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#0060cc]">
+              <p className="text-[13px] font-semibold text-muted">
                 Host only
               </p>
               <EmptyState
@@ -325,7 +341,7 @@ export function ManagePage() {
                     >
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-ink">{category}</p>
-                        <p className="font-mono text-[11px] text-muted">
+                        <p className="text-[13px] font-medium text-muted">
                           {count} {count === 1 ? 'question' : 'questions'}
                         </p>
                       </div>

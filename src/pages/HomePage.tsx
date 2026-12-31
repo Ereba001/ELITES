@@ -5,14 +5,13 @@ import {
   Plus,
   QrCode,
   Upload,
-  Zap,
 } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { Link, useNavigate } from 'react-router'
 import { Avatar, Badge, Button, EmptyState, SectionLabel, Stat } from '@/components/ui'
 import { useGame } from '@/features/game/store'
 import type { Session, SessionStatus } from '@/features/game/types'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatDate, statusLabel } from '@/lib/utils'
 
 const STATUS_TONE: Record<SessionStatus, 'default' | 'cyan' | 'success' | 'warning' | 'pink'> = {
   draft: 'default',
@@ -90,9 +89,22 @@ export function HomePage() {
   const hosted = all.filter((s) => s.hostId === myId || !s.hostId).length
 
   const active = activeCode ? sessions[activeCode] : undefined
-  const displayName = profile.name.trim() || 'there'
+  const displayName = profile.name.trim()
   const activeTarget =
     active && (active.status === 'live' ? `/s/${active.code}/play` : `/s/${active.code}/lobby`)
+  const activeStatusLine = active
+    ? active.status === 'live'
+      ? 'Live now'
+      : active.status === 'paused'
+        ? 'Paused'
+        : active.status === 'draft'
+          ? 'Not started yet'
+          : active.status === 'scheduled'
+            ? `Scheduled for ${displayDate(active)}`
+            : statusLabel(active.status)
+    : ''
+  const revealActiveCode =
+    !!active && (active.status === 'live' || active.status === 'paused')
 
   const fadeUp = (delay: number) =>
     reduceMotion
@@ -110,15 +122,18 @@ export function HomePage() {
   return (
     <div className="flex flex-col gap-8 pt-2 pb-28">
       <header className="flex items-center gap-3">
-        <Avatar name={displayName} id={myId} size={46} />
+        <Avatar name={displayName || 'there'} id={myId} size={46} />
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-medium text-muted">{timeGreeting()}</p>
           <h1 className="truncate font-display text-xl font-bold tracking-[-0.025em] text-ink">
-            {displayName}
+            {displayName
+              ? all.length > 1
+                ? `Welcome back, ${displayName}`
+                : `Welcome, ${displayName}`
+              : 'Welcome to ELITES'}
           </h1>
         </div>
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-elevated px-3 py-1.5 text-[13px] font-semibold tabular-nums text-ink">
-          <Zap size={14} className="text-[#f59e0b]" aria-hidden="true" />
+        <span className="shrink-0 text-[13px] font-medium text-muted">
           {hosted} hosted
         </span>
       </header>
@@ -140,22 +155,21 @@ export function HomePage() {
         <div className="relative">
           {active && activeTarget ? (
             <>
-              <div className="flex items-center justify-between gap-3">
-                <span className="rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.14em]">
-                  Active session
-                </span>
-                <span className="rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.14em]">
-                  {active.status}
-                </span>
-              </div>
+              <p className="text-[13px] font-medium text-white/75">
+                {activeStatusLine}
+              </p>
               <h2 className="mt-3 font-display text-[26px] leading-tight font-bold tracking-[-0.03em]">
                 {active.name}
               </h2>
               <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-white/85">
-                <span className="rounded-md bg-white/15 px-2 py-0.5 font-mono text-[13px]">
-                  {active.code}
-                </span>
-                <span aria-hidden="true">·</span>
+                {revealActiveCode && (
+                  <>
+                    <span className="rounded-md bg-white/15 px-2 py-0.5 font-mono text-[13px]">
+                      {active.code}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                  </>
+                )}
                 <span>
                   {active.players.length} {active.players.length === 1 ? 'player' : 'players'}
                 </span>
@@ -170,10 +184,7 @@ export function HomePage() {
             </>
           ) : (
             <>
-              <span className="rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.14em]">
-                Game night
-              </span>
-              <h2 className="mt-3 font-display text-[26px] leading-tight font-bold tracking-[-0.03em]">
+              <h2 className="font-display text-[26px] leading-tight font-bold tracking-[-0.03em]">
                 Start a new night
               </h2>
               <p className="mt-2 max-w-[30ch] text-sm leading-relaxed text-white/85">
@@ -264,12 +275,16 @@ export function HomePage() {
                       {session.name}
                     </p>
                     <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
-                      <span className="font-mono">{session.code}</span>
-                      <span aria-hidden="true">·</span>
+                      {session.status !== 'draft' && session.status !== 'scheduled' && (
+                        <>
+                          <span className="font-mono">{session.code}</span>
+                          <span aria-hidden="true">·</span>
+                        </>
+                      )}
                       <span>{displayDate(session)}</span>
                     </p>
                   </div>
-                  <Badge tone={STATUS_TONE[session.status]}>{session.status}</Badge>
+                  <Badge tone={STATUS_TONE[session.status]}>{statusLabel(session.status)}</Badge>
                   <ChevronRight size={16} className="shrink-0 text-[#c7c7cc] dark:text-white/30" />
                 </Link>
               </li>

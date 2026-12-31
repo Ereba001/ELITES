@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { Avatar, Badge, Button, SectionLabel, Sheet } from '@/components/ui'
 import { useGame } from '@/features/game/store'
 import type { Invitation } from '@/features/game/types'
+import { statusLabel } from '@/lib/utils'
 
 interface AskSomeoneSheetProps {
   sessionId: string
@@ -31,7 +32,7 @@ export function AskSomeoneSheet({ sessionId, open, onClose }: AskSomeoneSheetPro
 
   const handleRespond = (invitationId: string, accept: boolean) => {
     respondInvitation(sessionId, invitationId, accept)
-    if (accept) toast.success('Invitation accepted — go ahead')
+    if (accept) toast.success('Invitation accepted. You can answer now.')
     else toast('Invitation declined')
   }
 
@@ -94,11 +95,11 @@ export function AskSomeoneSheet({ sessionId, open, onClose }: AskSomeoneSheetPro
                   <ArrowRight size={12} className="shrink-0 text-muted" />
                   <span className="truncate font-semibold text-ink">{invitation.toName}</span>
                   <span className="ml-auto shrink-0">
-                    <Badge tone={STATUS_TONES[invitation.status]}>{invitation.status}</Badge>
+                    <Badge tone={STATUS_TONES[invitation.status]}>{statusLabel(invitation.status)}</Badge>
                   </span>
                 </div>
                 {invitation.status === 'accepted' && (
-                  <p className="mt-1.5 text-xs text-muted">Accepted — go ahead</p>
+                  <p className="mt-1.5 text-xs text-muted">Accepted. You can answer now.</p>
                 )}
                 {invitation.toId === myId && invitation.status === 'pending' && (
                   <div className="mt-2.5 flex gap-2">

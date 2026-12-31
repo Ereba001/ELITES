@@ -1,6 +1,6 @@
 import { House, Layers, QrCode, User, WifiOff } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { useGame } from '@/features/game/store'
 import { cn } from '@/lib/utils'
 
@@ -13,6 +13,7 @@ const tabs = [
 export function AppShell() {
   const online = useOnline()
   const navigate = useNavigate()
+  const location = useLocation()
   const activeCode = useGame((s) => s.activeCode)
   const sessions = useGame((s) => s.sessions)
   const myId = useGame((s) => s.myId)
@@ -24,9 +25,19 @@ export function AppShell() {
     (activeSession.status === 'live' || activeSession.status === 'paused') &&
     activeSession.players.some((p) => p.id === myId)
 
+  const playMatch = /^\/s\/([^/]+)\/play\/?$/.exec(location.pathname)
+  const onPlayRoute = playMatch !== null
+  const playSession = onPlayRoute ? (sessions[playMatch[1] ?? ''] ?? null) : null
+  const barSession = onPlayRoute ? playSession : activeSession
+  const showLeaveBar = onPlayRoute
+    ? !!barSession &&
+      (barSession.status === 'live' || barSession.status === 'paused')
+    : gameInProgress
+
   const handleLeave = () => {
-    if (!activeCode) return
-    leaveSession(activeCode)
+    const code = barSession?.code ?? activeCode
+    if (!code) return
+    leaveSession(code)
     navigate('/')
   }
 
@@ -37,9 +48,9 @@ export function AppShell() {
           ELITES
         </span>
         {!online && (
-          <span className="flex items-center gap-1.5 rounded-full border border-warning/30 bg-warning/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-widest text-warning">
+          <span className="flex items-center gap-1.5 rounded-full border border-warning/30 bg-warning/10 px-2.5 py-1 text-[13px] font-medium text-warning">
             <WifiOff size={12} />
-            Offline
+            You are offline
           </span>
         )}
       </header>
@@ -48,17 +59,17 @@ export function AppShell() {
         <Outlet />
       </main>
 
-      {gameInProgress && activeSession ? (
+      {showLeaveBar && barSession ? (
         <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-glass backdrop-blur-[20px]">
           <div className="mx-auto flex h-16 max-w-lg items-center justify-between gap-3 px-5 pb-[env(safe-area-inset-bottom)]">
             <div className="min-w-0 flex-1">
               <p className="truncate text-[15px] font-semibold text-ink">
-                {activeSession.name || activeSession.code}
+                {barSession.name || barSession.code}
               </p>
-              <p className="truncate font-mono text-[10px] uppercase tracking-widest text-muted">
-                ROUND {activeSession.history.length + 1} ·{' '}
-                {activeSession.players.length}{' '}
-                {activeSession.players.length === 1 ? 'player' : 'players'}
+              <p className="truncate text-[13px] font-medium text-muted">
+                Round {barSession.history.length + 1} ·{' '}
+                {barSession.players.length}{' '}
+                {barSession.players.length === 1 ? 'player' : 'players'}
               </p>
             </div>
             <button
@@ -70,7 +81,7 @@ export function AppShell() {
             </button>
           </div>
         </nav>
-      ) : (
+      ) : !onPlayRoute ? (
         <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-glass backdrop-blur-[20px]">
           <div className="relative mx-auto flex h-16 max-w-lg items-stretch justify-between px-2 pb-[env(safe-area-inset-bottom)]">
             {tabs.slice(0, 2).map(({ to, label, icon: Icon, end }) => (
@@ -96,7 +107,7 @@ export function AppShell() {
             ))}
           </div>
         </nav>
-      )}
+      ) : null}
     </div>
   )
 }

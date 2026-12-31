@@ -46,3 +46,15 @@ export function formatTime(ts: number): string {
 export function joinUrl(code: string): string {
   return `${window.location.origin}/join?code=${code}`
 }
+
+export function statusLabel(status: string): string {
+  const map: Record<string, string> = {
+    draft: 'Draft',
+    scheduled: 'Scheduled',
+    live: 'Live',
+    paused: 'Paused',
+    completed: 'Finished',
+    cancelled: 'Cancelled',
+  }
+  return map[status] ?? status.charAt(0).toUpperCase() + status.slice(1)
+}

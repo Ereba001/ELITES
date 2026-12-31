@@ -108,19 +108,19 @@ function detectDelimiter(lines: string[]): string | null {
 }
 
 function detectHeaderRow(cells: string[]): ColumnMap | null {
-  if (cells.length < 2 || cells.length > 3) return null
-  const roles: Array<'text' | 'category' | 'type'> = []
-  for (const cell of cells) {
-    const role = HEADER_ROLES[cell.trim().toLowerCase()]
-    if (!role) return null
-    roles.push(role)
+  if (cells.length < 2) return null
+  let text = -1
+  let category = -1
+  let type = -1
+  for (let i = 0; i < cells.length; i++) {
+    const role = HEADER_ROLES[cells[i].trim().toLowerCase()]
+    if (!role) continue
+    if (role === 'text' && text < 0) text = i
+    else if (role === 'category' && category < 0) category = i
+    else if (role === 'type' && type < 0) type = i
   }
-  const key = roles.join(',')
-  if (key === 'category,text') return { text: 1, category: 0, type: -1 }
-  if (key === 'text,category') return { text: 0, category: 1, type: -1 }
-  if (key === 'category,text,type') return { text: 1, category: 0, type: 2 }
-  if (key === 'text,category,type') return { text: 0, category: 1, type: 2 }
-  return null
+  if (text < 0 || category < 0) return null
+  return { text, category, type }
 }
 
 function parseTypeCell(value: string): QuestionType | null {
@@ -142,6 +142,16 @@ function looksLikeCategory(value: string): boolean {
   return true
 }
 
+/**
+ * Parses a pasted or uploaded document into questions.
+ *
+ * Formats: plain lines (one question each, optional `Category: X` markers and
+ * trailing [personal]/[ask_someone] tags), CSV/TSV with a case-insensitive
+ * header row (`question`/`text` + `category`/`categories`/`topic`, optional
+ * `type`), or headerless two-column `category, question` rows. Quoted cells
+ * may contain commas; BOM and CRLF are tolerated. Rows without a category
+ * fall back to the first known category, else `General`.
+ */
 export function parseQuestionDocument(raw: string, knownCategories: string[]): ParsedQuestion[] {
   const results: ParsedQuestion[] = []
   let currentCategory = ''
@@ -168,9 +178,10 @@ export function parseQuestionDocument(raw: string, knownCategories: string[]): P
     const matched = knownCategories.find(
       (c) => c.toLowerCase() === categoryValue.toLowerCase(),
     )
+    const fallback = knownCategories.find((c) => c.trim()) ?? 'General'
     results.push({
       text: cleaned,
-      category: matched ?? categoryValue,
+      category: categoryValue ? (matched ?? categoryValue) : fallback,
       type: explicitType ?? tagType,
       unmatchedCategory: categoryValue !== '' && !matched,
     })

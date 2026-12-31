@@ -17,7 +17,7 @@ const TYPE_LABELS: Record<QuestionType, string> = {
   ask_someone: 'Ask someone',
 }
 
-const MICRO = 'font-mono text-[11px] uppercase tracking-[0.18em]'
+const MICRO = 'text-[13px] font-medium'
 
 export function PlayPage() {
   const { sessionId } = useParams<{ sessionId: string }>()
@@ -171,7 +171,7 @@ export function PlayPage() {
   const handleAnswered = () => {
     if (!canAnswer) return
     markAnswered(sessionId)
-    toast.success('Answered \u2014 nice one')
+    toast.success('Answered. Nice one.')
   }
 
   const handleSkip = () => {
@@ -183,7 +183,7 @@ export function PlayPage() {
   const handleInvitation = (accept: boolean) => {
     if (!myInvitation) return
     respondInvitation(sessionId, myInvitation.id, accept)
-    if (accept) toast.success('Invitation accepted \u2014 go ahead')
+    if (accept) toast.success('Invitation accepted. You can answer now.')
     else toast('Invitation declined')
   }
 
@@ -199,8 +199,8 @@ export function PlayPage() {
         </button>
         <div className="min-w-0 flex-1">
           <p className="truncate text-[15px] font-semibold text-ink">{session.name}</p>
-          <p className={cn(MICRO, 'text-[10px] text-[#0060cc]')}>
-            ROUND {session.history.length + 1}
+          <p className={cn(MICRO, 'text-[#0060cc]')}>
+            Round {session.history.length + 1}
           </p>
         </div>
         <p className="shrink-0 text-[11px] font-medium text-muted">
