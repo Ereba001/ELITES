@@ -12,13 +12,18 @@ export function RealtimeSync() {
       .channel('elites:sync')
       .on(
         'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'sessions' },
+        { event: '*', schema: 'public', table: 'sessions' },
         (payload) => {
-          const row = payload.new as SessionRow
+          const row = payload.new as SessionRow | null
           if (!row?.code) return
           const parsed = parseRow(row)
-          useGame.getState().updateSession(parsed.code, parsed)
-          const applied = useGame.getState().sessions[parsed.code]
+          const store = useGame.getState()
+          if (!store.sessions[parsed.code]) {
+            store.upsertSession(parsed.code, parsed)
+          } else {
+            store.updateSession(parsed.code, parsed)
+          }
+          const applied = store.sessions[parsed.code]
           if (applied) markSynced(parsed.code, applied)
         },
       )

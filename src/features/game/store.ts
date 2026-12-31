@@ -71,6 +71,7 @@ interface GameState {
   setProfile: (name: string, email?: string, guest?: boolean) => void
   createSession: (input: CreateInput) => string
   updateSession: (code: string, patch: Partial<Session>) => void
+  upsertSession: (code: string, session: Session) => void
   deleteSession: (code: string) => void
   joinSession: (code: string, name: string) => { ok: boolean; error?: string }
   leaveSession: (code: string) => void
@@ -152,6 +153,15 @@ export const useGame = create<GameState>()(
           const session = s.sessions[code]
           if (!session) return s
           return { sessions: { ...s.sessions, [code]: { ...session, ...patch } } }
+        }),
+
+      upsertSession: (code, session) =>
+        set((s) => {
+          const existing = s.sessions[code]
+          if (existing) {
+            return { sessions: { ...s.sessions, [code]: { ...existing, ...session } } }
+          }
+          return { sessions: { ...s.sessions, [code]: session } }
         }),
 
       deleteSession: (code) =>
