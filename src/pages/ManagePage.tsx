@@ -46,7 +46,7 @@ export function ManagePage() {
     return () => window.clearTimeout(timer)
   }, [clearArmed])
 
-  if (!sessionId || !session) return <Navigate to="/" replace />
+  if (!sessionId || !session) return <Navigate to="/app" replace />
 
   const isHost = session.hostId === myId || !session.hostId
   const activeFilter = filter && session.categories.includes(filter) ? filter : ''

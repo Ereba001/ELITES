@@ -1,11 +1,11 @@
 import { House, Layers, QrCode, User, WifiOff } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { useGame } from '@/features/game/store'
 import { cn } from '@/lib/utils'
 
 const tabs = [
-  { to: '/', label: 'Home', icon: HomeIcon, end: true },
+  { to: '/app', label: 'Home', icon: HomeIcon, end: true },
   { to: '/history', label: 'My Sessions', icon: HistoryIcon, end: false },
   { to: '/profile', label: 'Profile', icon: UserIcon, end: false },
 ]
@@ -38,15 +38,18 @@ export function AppShell() {
     const code = barSession?.code ?? activeCode
     if (!code) return
     leaveSession(code)
-    navigate('/')
+    navigate('/app')
   }
 
   return (
     <div className="mx-auto flex min-h-svh w-full max-w-lg flex-col">
       <header className="flex items-center justify-between px-5 pt-5 pb-1">
-        <span className="font-display text-lg font-semibold tracking-[-0.02em] text-ink">
+        <Link
+          to="/app"
+          className="font-display text-lg font-semibold tracking-[-0.02em] text-ink"
+        >
           ELITES
-        </span>
+        </Link>
         {!online && (
           <span className="flex items-center gap-1.5 rounded-full border border-warning/30 bg-warning/10 px-2.5 py-1 text-[13px] font-medium text-warning">
             <WifiOff size={12} />

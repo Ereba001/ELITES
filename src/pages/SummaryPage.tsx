@@ -18,7 +18,7 @@ export function SummaryPage() {
   const myId = useGame((s) => s.myId)
   const deleteSession = useGame((s) => s.deleteSession)
 
-  if (!sessionId || !session) return <Navigate to="/" replace />
+  if (!sessionId || !session) return <Navigate to="/app" replace />
 
   const isHost = session.hostId === myId || !session.hostId
   const isEndState = session.status === 'completed' || session.status === 'cancelled'
@@ -172,7 +172,7 @@ export function SummaryPage() {
             <Share2 size={16} />
             Share
           </Button>
-          <Button variant="ghost" className="flex-1" onClick={() => navigate('/')}>
+          <Button variant="ghost" className="flex-1" onClick={() => navigate('/app')}>
             Home
           </Button>
         </div>

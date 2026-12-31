@@ -1,7 +1,8 @@
-import { createBrowserRouter, RouterProvider } from 'react-router'
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
 import { Toaster } from 'sonner'
 import { AppShell } from '@/app/layout/AppShell'
 import { AuthProvider } from '@/features/auth/AuthProvider'
+import { GuestHero } from '@/features/home/GuestHero'
 import { useCrossTabSync } from '@/features/game/store'
 import { ThemeProvider, useTheme } from '@/features/theme/ThemeContext'
 import { HomePage } from '@/pages/HomePage'
@@ -20,10 +21,11 @@ import { SessionEditPage } from '@/pages/SessionEditPage'
 import { SummaryPage } from '@/pages/SummaryPage'
 
 const router = createBrowserRouter([
+  { path: '/', element: <GuestHero /> },
   {
     element: <AppShell />,
     children: [
-      { path: '/', element: <HomePage /> },
+      { path: '/app', element: <HomePage /> },
       { path: '/history', element: <HistoryPage /> },
       { path: '/join', element: <JoinPage /> },
       { path: '/new', element: <NewSessionPage /> },
@@ -40,6 +42,7 @@ const router = createBrowserRouter([
     ],
   },
   { path: '/login', element: <LoginPage /> },
+  { path: '*', element: <Navigate to="/" replace /> },
 ])
 
 function AppToaster() {

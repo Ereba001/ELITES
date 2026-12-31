@@ -80,7 +80,7 @@ export function ImportReviewPage() {
     return [...options]
   }, [session, rows])
 
-  if (!sessionId || !session) return <Navigate to="/" replace />
+  if (!sessionId || !session) return <Navigate to="/app" replace />
 
   const isHost = session.hostId === myId || !session.hostId
 

@@ -137,7 +137,7 @@ export function LoginPage() {
       }
 
       toast.success(isSignUp ? 'Account created' : 'Signed in')
-      navigate('/')
+      navigate('/app')
     } finally {
       setSubmitting(false)
     }
@@ -148,7 +148,7 @@ export function LoginPage() {
     if (trimmedName.length >= 2) {
       setProfile(trimmedName, '', true)
       toast.success(`Welcome, ${trimmedName}`)
-      navigate('/')
+      navigate('/app')
       return
     }
     setErrors((prev) => ({
@@ -193,7 +193,7 @@ export function LoginPage() {
             Welcome back, {profile.name}
           </h2>
           <p className="mt-2 text-sm text-muted">You&apos;re signed in on this device.</p>
-          <Button size="lg" fullWidth className="mt-6" onClick={() => navigate('/')}>
+          <Button size="lg" fullWidth className="mt-6" onClick={() => navigate('/app')}>
             <span className="min-w-0 truncate">Continue as {profile.name}</span>
           </Button>
           <button

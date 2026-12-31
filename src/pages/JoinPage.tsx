@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { Button, Input } from '@/components/ui'
 import { api } from '@/lib/api'
+import { isSupabaseConfigured } from '@/lib/supabase'
 import { useGame, normalizeCode } from '@/features/game/store'
 import { cn } from '@/lib/utils'
 
@@ -284,30 +285,39 @@ export function JoinPage() {
       return
     }
 
-    const result = joinSession(raw, name)
+    let result: ReturnType<typeof joinSession>
+    if (isSupabaseConfigured) {
+      try {
+        const remote = await api.sessions.find(raw)
+        if (!remote) {
+          await new Promise((r) => setTimeout(r, 1500))
+          const retriedRemote = await api.sessions.find(raw)
+          if (!retriedRemote) {
+            setCodeError("That session isn't online yet. The host may have just created it — try again in a moment.")
+            toast.error('Session not found')
+            document.getElementById('join-code')?.focus()
+            return
+          }
+        }
+      } catch (error) {
+        console.error('[join] session lookup failed', error)
+        const message = 'Could not connect to the session server. Please try again.'
+        setCodeError(message)
+        toast.error(message)
+        document.getElementById('join-code')?.focus()
+        return
+      }
+      result = joinSession(raw, name)
+    } else {
+      result = joinSession(raw, name)
+    }
+
     if (result.ok) {
       await completeJoin(normalizeCode(raw))
       return
     }
 
     if (result.error === 'No session found with that code.') {
-      const remote = await api.sessions.find(raw)
-      if (remote) {
-        const retry = joinSession(raw, name)
-        if (retry.ok) {
-          await completeJoin(normalizeCode(raw))
-          return
-        }
-      }
-      await new Promise((r) => setTimeout(r, 1500))
-      const remote2 = await api.sessions.find(raw)
-      if (remote2) {
-        const retry2 = joinSession(raw, name)
-        if (retry2.ok) {
-          await completeJoin(normalizeCode(raw))
-          return
-        }
-      }
       setCodeError("That session isn't online yet. The host may have just created it — try again in a moment.")
       toast.error('Session not found')
       document.getElementById('join-code')?.focus()

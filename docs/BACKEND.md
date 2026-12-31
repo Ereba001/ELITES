@@ -24,14 +24,24 @@ to the local store like any other edit.
 
 1. **Create the project** — <https://supabase.com> → *New project* → wait for
    it to finish booting.
-2. **Run the migration** — *SQL Editor* → paste all of
-   `supabase/migrations/0001_init.sql` → **Run**. It is re-runnable (guards
-   indexes, policies and the realtime publication). Sanity checks:
+2. **Run the migrations** — *SQL Editor* → run
+   `supabase/migrations/0001_init.sql`, then
+   `supabase/migrations/0002_sessions_api_grants.sql`. The second migration
+   grants the API roles the SQL privileges required in addition to the RLS
+   policies; it is safe to re-run. Sanity checks:
    ```sql
    select code, status from public.sessions;  -- empty result, no error
+   select grantee, privilege_type
+   from information_schema.role_table_grants
+   where table_schema = 'public' and table_name = 'sessions'
+     and grantee in ('anon', 'authenticated')
+   order by grantee, privilege_type;  -- includes SELECT, INSERT and UPDATE
    select * from pg_publication_tables
     where schemaname = 'public' and tablename = 'sessions';  -- pubname = supabase_realtime
    ```
+   If invite lookups return HTTP 401 with PostgreSQL error `42501` / “permission
+   denied for table sessions”, apply `0002_sessions_api_grants.sql` to the
+   connected Supabase project.
 3. **Copy credentials into `.env`** — *Project Settings → API* → copy
    **Project URL** and **anon public** key over the placeholders:
    ```env
@@ -120,6 +130,12 @@ for every `useGame.getState().sessions` entry, if
 On success the hash is recorded; on failure it is not, so the next tick
 retries. Unchanged sessions are never written.
 
+At startup, locally cached sessions are looked up remotely before they can be
+pushed. The remote row replaces a cached copy when present; this prevents an
+old browser snapshot from overwriting the current player list or game turn.
+Joining by code also refreshes the session from Supabase before adding the
+player.
+
 **Loop prevention** — the `lastSent: Map<code, hash>` in `push.ts` is updated
 (a) after every successful outbound push, and (b) after every inbound apply,
 always using the hash of the *store* object. An echo of our own write
@@ -175,6 +191,7 @@ sessions layer; every other export is unchanged (still local adapters).
 | --- | --- |
 | `.env` | `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` (git-ignored) |
 | `supabase/migrations/0001_init.sql` | schema + RLS + realtime publication |
+| `supabase/migrations/0002_sessions_api_grants.sql` | API-role table privileges for lookup and sync |
 | `src/lib/supabase.ts` | client + `isSupabaseConfigured` (read-only here) |
 | `src/lib/api.ts` | data-access layer; `sessions.push` added |
 | `src/features/sync/rows.ts` | `Session` ⇄ row conversion + `hashSession` |

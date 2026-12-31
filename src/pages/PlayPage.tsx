@@ -98,7 +98,7 @@ export function PlayPage() {
     return () => window.removeEventListener('resize', fit)
   }, [])
 
-  if (!sessionId || !session) return <Navigate to="/" replace />
+  if (!sessionId || !session) return <Navigate to="/app" replace />
 
   if (session.status === 'draft' || session.status === 'scheduled') {
     return (
@@ -170,7 +170,10 @@ export function PlayPage() {
 
   const handleAnswered = () => {
     if (!canAnswer) return
-    markAnswered(sessionId)
+    if (!markAnswered(sessionId)) {
+      toast.error('The active question changed. Wait for the latest game state and try again.')
+      return
+    }
     toast.success('Answered. Nice one.')
   }
 
@@ -204,7 +207,7 @@ export function PlayPage() {
           </p>
         </div>
         <p className="shrink-0 text-[11px] font-medium text-muted">
-          {session.stats.answered} answered · {remaining} left
+          {session.players.length} players · {session.stats.answered} answered · {remaining} left
         </p>
       </header>
 

@@ -122,7 +122,7 @@ export function HomePage() {
   return (
     <div className="flex flex-col gap-8 pt-2 pb-28">
       <header className="flex items-center gap-3">
-        <Avatar name={displayName || 'there'} id={myId} size={46} />
+        <Avatar name={displayName || 'ELITES'} id={myId} size={46} />
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-medium text-muted">{timeGreeting()}</p>
           <h1 className="truncate font-display text-xl font-bold tracking-[-0.025em] text-ink">
@@ -130,7 +130,7 @@ export function HomePage() {
               ? all.length > 1
                 ? `Welcome back, ${displayName}`
                 : `Welcome, ${displayName}`
-              : 'Welcome to ELITES'}
+              : 'Ready for game night?'}
           </h1>
         </div>
         <span className="shrink-0 text-[13px] font-medium text-muted">

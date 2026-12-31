@@ -9,7 +9,7 @@
 import { useGame, normalizeCode } from '@/features/game/store'
 import type { QuestionType, Session } from '@/features/game/types'
 import { parseRow, rowFromSession, type SessionRow } from '@/features/sync/rows'
-import { isSupabaseConfigured, supabase } from './supabase'
+import { isSupabaseConfigured, publicSupabase, supabase } from './supabase'
 
 export interface SignUpInput {
   name: string
@@ -172,7 +172,7 @@ export const api = {
     // backend: upsert /sessions/{code} row — used by the sync push handler
     async push(code: string, session: Session): Promise<void> {
       if (!isSupabaseConfigured) return
-      const { error } = await supabase
+      const { error } = await publicSupabase
         .from('sessions')
         .upsert({ ...rowFromSession(session), code }, { onConflict: 'code' })
       if (error) throw new Error(`sessions.push failed: ${error.message}`)
@@ -182,20 +182,18 @@ export const api = {
     async find(code: string): Promise<Session | null> {
       if (!isSupabaseConfigured) return null
       const normalized = normalizeCode(code)
-      const { data, error } = await supabase
+      const { data, error } = await publicSupabase
         .from('sessions')
         .select('*')
         .eq('code', normalized)
         .maybeSingle()
-      if (error || !data) return null
+      if (error) throw new Error(`sessions.find failed: ${error.message}`)
+      if (!data) return null
       const session = parseRow(data as SessionRow)
-      const exists = useGame.getState().sessions[normalized]
-      if (!exists) {
-        useGame.setState((s) => ({
-          ...s,
-          sessions: { ...s.sessions, [normalized]: session },
-        }))
-      }
+      useGame.setState((s) => ({
+        ...s,
+        sessions: { ...s.sessions, [normalized]: session },
+      }))
       return session
     },
   },

@@ -16,7 +16,7 @@ export function SessionEditPage() {
   const sessionId = useParams().sessionId
   const session = useGame((s) => (sessionId ? s.sessions[sessionId] : undefined))
 
-  if (!session) return <Navigate to="/" replace />
+  if (!session) return <Navigate to="/app" replace />
 
   return <SessionEditForm session={session} />
 }

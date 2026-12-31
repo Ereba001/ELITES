@@ -27,6 +27,14 @@ CSV headers, PDF rules and TXT layout are documented in [docs/DESIGN.md](docs/DE
 
 The app runs entirely without a backend. Adding Supabase flips on realtime sync across devices; see [docs/BACKEND.md](docs/BACKEND.md).
 
+## Deploy to Vercel
+
+The project builds with `npm run build` into `dist`. `vercel.json` rewrites
+client-side routes to the SPA entry point so direct links and refreshes work.
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in the Vercel project
+environment for Preview and Production deployments. Never use the
+service-role key in a frontend environment variable.
+
 ## Links
 
 - Design system and import formats: [docs/DESIGN.md](docs/DESIGN.md)

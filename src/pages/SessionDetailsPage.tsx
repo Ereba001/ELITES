@@ -60,7 +60,7 @@ export function SessionDetailsPage() {
   const navigate = useNavigate()
   const [confirming, setConfirming] = useState<Confirming>(null)
 
-  if (!session) return <Navigate to="/" replace />
+  if (!session) return <Navigate to="/app" replace />
 
   const host = isHost(session, myId)
   const ts = eventTimestamp(session)

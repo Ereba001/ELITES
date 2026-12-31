@@ -83,7 +83,7 @@ interface GameState {
   endSession: (code: string) => void
   spin: (code: string) => string | null
   revealQuestion: (code: string) => void
-  markAnswered: (code: string) => void
+  markAnswered: (code: string) => boolean
   skipRound: (code: string) => void
   invite: (code: string, toId: string) => void
   respondInvitation: (code: string, invitationId: string, accept: boolean) => void
@@ -330,16 +330,16 @@ export const useGame = create<GameState>()(
       markAnswered: (code) => {
         const session = get().sessions[code]
         if (!session?.round || session.round.phase !== 'revealed' || !session.round.questionId)
-          return
+          return false
 
         const myId = get().myId
         const invited = session.invitations.some(
           (i) => i.questionId === session.round!.questionId && i.toId === myId,
         )
-        if (myId !== spinnerId(session) && !invited) return
+        if (myId !== spinnerId(session) && !invited) return false
 
         const question = session.questions.find((q) => q.id === session.round!.questionId)
-        if (!question) return
+        if (!question) return false
 
         const history = [
           ...session.history,
@@ -362,6 +362,7 @@ export const useGame = create<GameState>()(
           stats: { ...session.stats, answered: session.stats.answered + 1 },
           ...(remaining ? {} : { status: 'completed' as const, endedAt: Date.now() }),
         })
+        return true
       },
 
       skipRound: (code) => {

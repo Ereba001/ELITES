@@ -24,6 +24,19 @@ const client =
       })
     : null
 
+// Game sessions are public-by-code; use the project key, not a possibly expired
+// saved user JWT, for their REST and realtime requests.
+const publicClient =
+  url && anonKey
+    ? createClient(url, anonKey, {
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+          detectSessionInUrl: false,
+        },
+      })
+    : null
+
 /** Typed stand-in: importing `supabase` never constructs a junk client; first use throws. */
 const unconfigured = new Proxy({} as SupabaseClient, {
   get(_target, prop) {
@@ -35,3 +48,4 @@ const unconfigured = new Proxy({} as SupabaseClient, {
 })
 
 export const supabase: SupabaseClient = client ?? unconfigured
+export const publicSupabase: SupabaseClient = publicClient ?? unconfigured

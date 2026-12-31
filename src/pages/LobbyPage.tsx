@@ -58,7 +58,13 @@ export function LobbyPage() {
       return
     }
     setSessionLoading(true)
-    void api.sessions.find(sessionId).then(() => setSessionLoading(false))
+    void api.sessions
+      .find(sessionId)
+      .catch((error: unknown) => {
+        console.error('[lobby] session lookup failed', error)
+        toast.error('Could not load this session. Please try again.')
+      })
+      .finally(() => setSessionLoading(false))
   }, [sessionId])
 
   if (!session) {
@@ -70,7 +76,7 @@ export function LobbyPage() {
         </div>
       )
     }
-    return <Navigate to="/" replace />
+    return <Navigate to="/app" replace />
   }
 
   const code = session.code
